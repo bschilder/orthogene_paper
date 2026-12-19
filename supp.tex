@@ -42,6 +42,7 @@
 \usepackage{algpseudocode}%
 \usepackage{listings}%
 \usepackage{placeins}
+\emergencystretch=3em % long \texttt{} words cannot be hyphenated
 
 %%% author imported: %%%
 \usepackage{lettrine}
@@ -86,407 +87,318 @@
 
 \section{Supplementary Methods}
 
-\subsection{Multi-method ortholog consensus}
+All analyses were run on 19 December 2026 with g:Profiler version \texttt{e114\_eg62\_p19\_9dc92ac8} (Ensembl 114), \texttt{babelgene} 22.9, \texttt{homologene} 1.4.68.19.3.27, MSigDB 2026.1 and Bioconductor \texttt{org.*.eg.db} 3.22.0.
+All backends received identical input genes, except in the coverage benchmark, where each backend converted its own gene list.
+Unmapped genes, gene sets and datasets were counted as failures and never dropped.
+Code and results for every benchmark are in the \texttt{inst/benchmark} folder of the \texttt{orthogene} GitHub repository.
 
-To assess agreement across ortholog mapping backends, we implemented
+\subsection{Coverage and run time}
+
+For human and 20 other species, we retrieved all genes that each backend lists (\texttt{all\_genes()}) and converted them to human with the default strategy (\texttt{convert\_orthologs()}).
+Run times are medians of 10 repeats for the local backends and 5 for \texttt{gprofiler}. Each repeat was run in a new R session with species in random order.
+Because the backends list different genes, we also compared them on the genes that all three list, in 9 non-human vertebrates.
+
+\subsection{Multi-method homolog consensus}
+
+To assess agreement across homology backends, we implemented
 \texttt{map\_orthologs\_multi()}, which queries all available methods
 (\texttt{gprofiler}, \texttt{homologene}, \texttt{babelgene}) for a given
 gene list and merges the results into a single table.
-For each unique (input gene, ortholog gene) pair, the function records
+For each unique (input gene, homolog) pair, the function records
 which methods produced that mapping and how many.
-A gene is classified as ``consensus'' if all methods that returned a hit
-agree on the same single ortholog; otherwise it is classified as
-``conflicting.''
+A gene is labelled ``consensus'' if it has a single homolog across all methods
+that returned a hit; otherwise it is labelled ``conflicting.''
 
 When conflicts are detected, \texttt{orthogene} emits an informative message
 advising users to consult specialised orthology databases
-(OMA, inParanoid, eggNOG, OrthoDB) for further inspection.
+(OMA, InParanoid, eggNOG, OrthoDB) for further inspection.
 The helper function \texttt{report\_conflicts()} extracts conflicting genes
 and optionally appends search URLs for OMA and OrthoDB.
 For programmatic validation, \texttt{query\_oma()} retrieves all pairwise
 orthologs between two species from the OMA database
-\cite{altenhoff_oma_2024} via the \texttt{OmaDB} Bioconductor package,
-using the bulk \texttt{getGenomePairs()} endpoint.
+\cite{altenhoff_oma_2024} via the \texttt{OmaDB} Bioconductor package.
 
-This multi-method workflow is also accessible via the existing
-\texttt{convert\_orthologs()} function by setting \texttt{method="all"},
-which selects the most-supported ortholog per gene for downstream use and
-attaches the full consensus table as an attribute.
+This multi-method workflow is also accessible via
+\texttt{convert\_orthologs()} by setting \texttt{method="all"},
+which selects the homolog supported by the most backends for each gene and
+attaches the full table as an attribute.
+Because one homolog is chosen per gene before the non-1:1 strategy is applied,
+genes with several homologs can be retained.
 
-We benchmarked consensus rates across 20 model organisms spanning
+We measured agreement across 20 model organisms spanning
 vertebrates, invertebrates, plants, and fungi.
-For each species, all known genes were retrieved via
-\texttt{all\_genes(method="homologene")} (with fallback to
-\texttt{gprofiler} where needed) and mapped to human orthologs using all
-three backends.
-Gene symbols were extracted from the \texttt{Gene.Symbol} column of the
-\texttt{all\_genes()} output to ensure consistent identifier format across
-methods.
+For each species, all genes listed in HomoloGene
+(\texttt{all\_genes(method="homologene")}) were mapped to human with all
+three backends. This list covers genes with known homologs, not the whole genome.
+We report the percentage of genes for which all responding backends
+returned exactly the same homolog(s), among genes mapped by at least two backends
+(\textit{testable} genes). Species for which only one backend returned human
+homologs cannot be tested.
 
-\subsection{Biological validity: pathway enrichment case study}
+\subsection{Pathway enrichment case study}
 
 To assess whether backend and strategy choices affect biological
 conclusions, we used the built-in \texttt{exp\_mouse} dataset (15,259
-mouse brain cell-type genes across 7 cell types).
-We selected the top 500 microglia marker genes by fold-change relative to
-the mean of other cell types.
-These genes were converted to human orthologs using each backend
+genes across 7 mouse brain cell types).
+We selected the top 500 microglia marker genes by the difference between mean expression in microglia and the mean of the other cell types.
+These genes were converted to human using each backend
 (\texttt{gprofiler}, \texttt{homologene}, \texttt{babelgene}) combined
 with two non-1:1 strategies (\texttt{drop\_both\_species},
 \texttt{keep\_both\_species}), plus the multi-method consensus
 (\texttt{method="all"} with \texttt{drop\_both\_species}), yielding 7
-method/strategy combinations.
+combinations.
 
 For each combination, Gene Ontology Biological Process (GO:BP) enrichment
-was performed using \texttt{gprofiler2::gost()} with FDR correction.
-Both significant and non-significant terms were retrieved to enable
-continuous comparisons.
-We assessed:
-(i)~the number and overlap of significant terms across combinations;
-(ii)~precision--recall curves using a majority-rule ground truth (terms
-significant in $\geq$4/7 combinations);
-(iii)~Spearman correlation of enrichment precision (effect size) across
-all terms and restricted to significant terms.
+was performed using \texttt{gprofiler2::gost()} with FDR correction, keeping
+significant and non-significant terms.
+We assessed the number and overlap of significant terms, and the Spearman correlation of enrichment precision (the share of query genes annotated to a term) across terms that were significant in at least one combination.
 
-\subsection{Biological validity: MSigDB native gene set benchmark}
+\subsection{Comparison with MSigDB mouse gene sets}
 
-To evaluate mapping accuracy against an independent ground truth, we
-leveraged the native mouse division of MSigDB \cite{liberzon_molecular_2015},
-which contains gene sets curated directly from mouse-centric databases
-and specified in native mouse gene identifiers.
-For each shared gene set between human MSigDB and mouse MSigDB
-(Reactome pathways and GO:BP terms), we converted the human gene set to
-mouse orthologs using each \texttt{orthogene} backend with the
-\texttt{drop\_both\_species} strategy.
-The converted gene set was then compared to the natively curated mouse
-gene set using precision, recall, F1 score, and Jaccard similarity.
-This provides an external ground truth that does not depend on
-self-referential majority-rule definitions: the native mouse gene sets
-were curated independently of any ortholog mapping.
+We compared converted human gene sets with the mouse collections of MSigDB \cite{liberzon_molecular_2015}.
+All gene sets present in both the human and mouse collections were used
+(1,291 Reactome pathways and 7,138 GO:BP terms).
+Each human gene set was converted to mouse with each backend and strategy, and compared to the mouse gene set of the same name using precision, recall, F1 score, and Jaccard similarity.
 
-\subsection{Biological validity: GSEABenchmarkeR round-trip analysis}
+These mouse gene sets are not independent of homology. Reactome \cite{milacic_reactome_2024} infers its mouse pathways from human pathways using PANTHER homology, and many mouse GO annotations are transferred from other species or assigned electronically.
+We therefore repeated the GO:BP comparison using only annotations with experimental evidence codes (\texttt{org.Hs.eg.db}, \texttt{org.Mm.eg.db}; 4,490 terms).
+As a negative control, we changed only the letter case of the gene symbols (e.g. \textit{TREM2} to \textit{Trem2}) without using any homology database.
 
-To evaluate whether ortholog mapping preserves known disease-pathway
-associations, we used the \texttt{GSEABenchmarkeR} Bioconductor package
+\subsection{Round-trip analysis of disease datasets}
+
+To evaluate how homolog conversion changes enrichment results, we used the \texttt{GSEABenchmarkeR} Bioconductor package
 \cite{geistlinger_toward_2021}, which provides 42 human disease expression
-datasets with curated KEGG pathway associations.
-For each dataset, the top 500 differentially expressed probes were
-identified by absolute fold-change between disease and control groups.
-Probe IDs were converted to HGNC gene symbols using
-\texttt{gprofiler2::gconvert()} to ensure compatibility with all
-\texttt{orthogene} backends.
+datasets, 38 of which have a matching KEGG disease pathway.
+For each dataset, probes were ranked by absolute log$_2$ fold-change between
+disease and control groups and converted to HGNC symbols with
+\texttt{gprofiler2::gconvert()}, and the first 500 unique genes were kept.
 
-Gene symbols were then converted from human to mouse orthologs and back
+Genes were converted from human to mouse and back
 to human (round trip) using each backend/strategy combination plus the
 multi-method consensus.
-KEGG pathway enrichment was performed on the round-trip gene sets via
-\texttt{gprofiler2::gost()}, and the rank and $p$-value of the top
-enriched KEGG term were recorded for each dataset/method combination.
-This design tests whether the known disease pathway remains the top-ranked
-result despite information loss during cross-species conversion.
+KEGG enrichment was performed with
+\texttt{gprofiler2::gost()} on the round-trip genes and on the original genes without conversion.
+We measured the percentage of input genes retained, the Spearman correlation of $-\log_{10}(p)$ across KEGG pathways with the unconverted result, and the rank of the matching disease pathway.
+Pathways that were no longer returned after conversion were given $p$ = 1 and ranked last.
+A higher $-\log_{10}(p)$ is not in itself better, because adding paralogs can increase it.
 
-\subsection{GO:BP pathway recovery across multiple species}
+\subsection{Effect of conflicting homologs on enrichment results}
 
-To extend our benchmarking beyond mouse, we used independently curated
-GO Biological Process annotations from Bioconductor \texttt{org.*.eg.db}
-packages for 7 species: chimpanzee (\texttt{org.Pt.eg.db}), macaque
-(\texttt{org.Mmu.eg.db}), mouse (\texttt{org.Mm.eg.db}), rat
-(\texttt{org.Rn.eg.db}), zebrafish (\texttt{org.Dr.eg.db}), fly
-(\texttt{org.Dm.eg.db}), and worm (\texttt{org.Ce.eg.db}).
-These annotations are curated by the respective model organism databases
-(MGI, RGD, ZFIN, FlyBase, WormBase) and are not derived via ortholog
-mapping, providing an independent ground truth for each species.
-For each species, we identified GO:BP terms shared with human
-(size 10--500 genes), sampled 100 terms, converted the human gene set to
-the target species using each backend, and ranked all species-specific
-GO:BP terms by Jaccard overlap.
+Backends can give different enrichment results because they map different genes, or because they assign different homologs to the same gene.
+To isolate the second effect, we converted the top 500 genes of the 42 human disease datasets described above to mouse, rat, zebrafish, fly and worm with each backend, and compared results using only genes mapped by all three backends.
+A gene was counted as conflicting if the backends did not return exactly the same set of homologs.
+Homologs were compared by Entrez gene ID, because backends can use different names for the same gene.
 
-%% --- ADDED: within-species nomenclature benchmark ---
+GO:BP enrichment was tested with the hypergeometric test (terms with 10--500 genes in \texttt{org.*.eg.db}, FDR $<$ 0.05), using the same annotations for all backends.
+We recorded the percentage of enriched terms found with all three backends, and the percentage of the ten most enriched terms that were significant with all of them.
+We repeated this with 1:1 orthologs only, and with all genes that each backend maps.
+As a control, we compared the effect of removing the conflicting genes with that of removing the same number of randomly chosen genes (20 draws; paired Wilcoxon tests across datasets, Holm-adjusted).
+
+\subsection{GO term recovery across species}
+
+We used Gene Ontology (GO) annotations \cite{gene_ontology_consortium_gene_2023} from Bioconductor \texttt{org.*.eg.db}
+packages for 8 species: human, chimpanzee, macaque, mouse, rat, zebrafish, fly and worm.
+For each of the 56 directed species pairs, we took all GO terms (BP, MF and CC) with 10--500 genes in both species, converted the gene set of the source species to the target species using each backend
+(\texttt{drop\_both\_species}), and ranked all GO terms of the target species in the same ontology by Jaccard similarity.
+A term is recovered (top-1) if no other term scored higher than the correct one.
+In total, 239,576 combinations of species pair and GO term were tested with \texttt{gprofiler} and \texttt{homologene}, and 73,876 with \texttt{babelgene}, which only supports the 14 pairs involving human.
+Backends were compared on the same species pairs, with each pair weighted equally, and confidence intervals were obtained by resampling pairs.
+Approximate divergence times are rounded estimates from TimeTree \cite{kumar_timetree_2022} and are used only to group species pairs.
+
+GO annotations are not independent of homology: many are transferred between species or assigned electronically, including all chimpanzee and macaque annotations.
+We therefore repeated the analysis for the other six species using only annotations with experimental evidence codes.
+Experimental annotations are also sparser, which lowers recovery by itself. As a control, we drew the same number of annotations at random from all evidence codes.
+
 \subsection{Within-species nomenclature conversion}
 
 To establish a baseline for information loss due to gene identifier
-conversion alone, independent of any cross-species ortholog
-mapping, we measured pathway recovery after converting between
-identifier formats within a single species (human).
-For 200 randomly sampled GO:BP terms (size 15--300 genes) from
-\texttt{org.Hs.eg.db}, we retrieved gene lists in three non-SYMBOL
-formats (Ensembl gene IDs, UniProt accessions, RefSeq IDs) using
-\texttt{AnnotationDbi::select()}, querying each format separately to
-avoid memory-intensive Cartesian joins.
-Each identifier list was then converted back to HGNC gene symbols using
-\texttt{gprofiler2::gconvert(organism="hsapiens", target="HGNC")}.
-The converted SYMBOL lists were ranked against all 4,854 GO:BP target
-sets (size 15--300) by Jaccard similarity, using a sparse binary
-membership matrix and vectorised matrix multiplication for efficiency.
-A ``top-1 hit'' means the correct GO term was the highest-ranked Jaccard
-match after identifier round-tripping.
-ENTREZID was excluded because \texttt{gconvert} does not accept bare
-numeric Entrez IDs; SYMBOL served as a trivial 100\% baseline.
-This benchmark provides the 0~MYA data point in the evolutionary
-divergence panel of Fig.~1, representing the information floor below
-which no cross-species mapping can improve.
-%% --- END ADDED ---
+conversion alone, we measured GO term recovery after converting between
+identifier formats within human.
+For 200 randomly sampled GO:BP terms (15--300 genes) from
+\texttt{org.Hs.eg.db}, we retrieved gene lists as Ensembl gene IDs, UniProt accessions, RefSeq IDs and Entrez IDs, converted them to HGNC symbols using
+\texttt{gprofiler2::gconvert()}, and ranked all 4,854 GO:BP terms of this size by Jaccard similarity.
+Entrez IDs require the argument \texttt{numeric\_ns="ENTREZGENE\_ACC"}.
 
-\subsection{Non-human to non-human GO:BP recovery}
+\subsection{Pathway-level recovery}
 
-To evaluate mapping between non-human species, we tested 6 species pairs spanning a range of
-evolutionary distances (mouse--rat, mouse/rat--zebrafish,
-mouse--fly/worm, fly--worm).
-Only \texttt{gprofiler} and \texttt{homologene} support non-human to
-non-human mapping; \texttt{babelgene} is limited to pairs involving human.
-For each pair, we converted GO:BP gene sets from one species to the other
-and assessed recovery of the correct term.
+To assess whether homolog mapping preserves pathway identity across
+species, we used the 1,291 Reactome pathways shared between the human and mouse collections of MSigDB.
+For each pathway, we converted the gene set to the other
+species using each backend/strategy, then ranked all Reactome pathways of the
+target species by Jaccard similarity to the converted gene set.
+Both directions were tested.
 
-\subsection{Pathway-level recovery benchmark}
+\subsection{Cross-method agreement in mammals}
 
-To assess whether ortholog mapping preserves pathway identity across
-species, we used 196 Reactome pathways shared between MSigDB's human
-(C2) and native mouse (M2) collections.
-For each pathway, we converted the species-specific gene set to the other
-species using each backend/strategy, then ranked all pathways in the
-target species by Jaccard overlap with the converted gene set.
-We recorded the rank of the correct (matched) pathway.
-Both directions were tested: mouse-to-human and human-to-mouse.
-
-\subsection{Cross-method agreement on QfO reference species}
-
-To benchmark ortholog mapping consistency on a standardised species set,
-we used the 6 mammalian species from the Quest for Orthologs (QfO)
-reference proteome collection \cite{nevers_quest_2022, boeckmann_quest_2015}
-that are available across all three \texttt{orthogene} backends
+We compared the mappings of the three backends in the 6 mammalian species of the Quest for Orthologs (QfO)
+reference proteomes \cite{nevers_quest_2022, boeckmann_quest_2015}
+that all three backends support
 (\textit{P.~troglodytes}, \textit{M.~mulatta}, \textit{B.~taurus},
 \textit{C.~l.~familiaris}, \textit{M.~musculus}, \textit{R.~norvegicus}).
-For each species, all known genes were mapped to human orthologs using
-each backend.
-We computed pairwise Jaccard similarity between method outputs, the
-cross-validation rate (fraction of each method's mappings confirmed by at
-least one other backend), and total coverage per method.
+Only the choice of species comes from QfO. This analysis measures agreement between backends, not accuracy.
+We computed the pairwise Jaccard similarity between backends, the
+percentage of each backend's gene pairs that at
+least one other backend also returned, and the number of mappings.
+Coverage depends on the input gene list, so we used both the HomoloGene gene list and the union of the gene lists of all three backends.
+The backends are not independent sources: \texttt{babelgene} aggregates 14 databases that include Ensembl and HomoloGene.
 
 \subsection{Comparison with biomaRt}
 
-We compared \texttt{orthogene} with \texttt{biomaRt}
-\cite{durinck_mapping_2009} across 11 features relevant to ortholog
-mapping workflows (Table~\ref{tab:biomart_comparison}).
-To quantify performance differences, we timed a standard task---retrieving
-all mouse-to-human orthologs---using both tools.
-For \texttt{orthogene}, we tested all three backends; for
-\texttt{biomaRt}, we queried the \texttt{mmusculus\_gene\_ensembl} dataset
-on Ensembl BioMart via \texttt{getBM()}.
-Known limitations of \texttt{biomaRt} include a hard 5-minute server-side
-timeout, a recommended maximum of 500 filter values per query (with
-automatic sequential batching), and dependence on Ensembl server
-availability \cite{yates_ensembl_2022}.
+We compared \texttt{orthogene} with \texttt{biomaRt} 2.66.1
+\cite{durinck_mapping_2009} for mapping genes to human in the same 20 species, using Ensembl release 116 for \texttt{biomaRt} (the last release provided by BioMart; \texttt{gprofiler} used release 114).
+Because the input list can favour either tool, we used two: all genes listed in HomoloGene, and all Ensembl protein-coding genes with a symbol.
+For each tool, we counted the genes with a human homolog, the genes with a 1:1 ortholog, and the (input gene, human homolog) pairs that both tools returned.
+For pairs returned only by \texttt{orthogene}, we counted the supporting databases other than Ensembl.
+Human gene symbols were harmonised so that renamed genes do not count as disagreements.
+We also repeated the comparison with MSigDB mouse gene sets described above, and timed the conversion of 21,207 mouse gene symbols to human 1:1 orthologs (5 repeats, including connection time).
+Features of both tools are listed in Supplementary Table~\ref{tab:biomart_comparison}.
 
 \section{Supplementary Results}
 
-\subsection{Cross-method consensus varies with evolutionary distance}
+\subsection{Coverage depends on the species and the gene list}
 
-Across 20 model organisms, consensus rates ranged from 43.6\%
-(\textit{S.~pombe}, 3 methods) to 99.8\% (\textit{K.~lactis}, 1 method;
-Table~\ref{tab:multi_method}).
-Closely related mammals showed 78--83\% consensus when all three backends
-were queried, while more distant species (\textit{D.~melanogaster},
-\textit{C.~elegans}, \textit{A.~gambiae}) showed 47--52\% agreement
-(Fig.~\ref{fig:multi_consensus}).
-Area-proportional Euler diagrams for six representative species
-(Fig.~\ref{fig:multi_venn}) confirmed that the three-way overlap is
-largest for mammals and decreases with evolutionary distance, with
-\texttt{babelgene} consistently producing the most mappings and
-\texttt{homologene} the fewest.
+Of the 20 non-human species, \texttt{homologene} returned human homologs for 20, \texttt{babelgene} for 13 and \texttt{gprofiler} for 12 (Fig.~\ref{fig:bench_barplot}c).
+When given the same genes in 9 non-human vertebrates, the backends found 1:1 human orthologs for similar percentages: 92.1\% (\texttt{gprofiler}), 94.5\% (\texttt{homologene}) and 92.2\% (\texttt{babelgene}; $n$ = 101,040 genes).
 
-\subsection{Pathway enrichment is sensitive to mapping strategy}
+Converting all genes of a species took a median of 7.2~s with \texttt{gprofiler}, which queries a web service, 0.11~s with \texttt{babelgene} and 0.1~s with \texttt{homologene} (Fig.~\ref{fig:bench_barplot}d).
 
-Of 2,336 unique GO:BP terms enriched across the 7 method/strategy
-combinations, 1,448 (62\%) were found by all combinations and 322
-(13.8\%) by only one (Fig.~\ref{fig:enrichment_support}).
-Precision--recall analysis using majority-rule ground truth showed high
-AUPRC across all methods ($>$0.95), with \texttt{homologene} achieving
-the highest (0.994) and \texttt{babelgene} the lowest (0.956;
-Fig.~\ref{fig:enrichment_pr}, \ref{fig:enrichment_auprc}).
+\subsection{Backends agree for most genes}
 
-Spearman correlation of enrichment precision (effect size) was uniformly
-high ($\rho$ = 0.95--0.997; Fig.~\ref{fig:enrichment_precision_corr}).
-Notably, method choice introduced more variation than non-1:1 strategy
-choice within the same backend ($\rho \sim$0.95 across methods vs.
-$\rho >$0.98 within method), and \texttt{babelgene} was the most
-divergent backend, likely reflecting its aggregation of 13 orthology
-databases via HCOP.
-The multi-method consensus (\texttt{method="all"}) produced enrichment
-results that closely tracked the majority signal ($\rho \geq$0.98 with
-all backends).
+Across the 13 species that could be tested, all responding backends returned the same homolog(s) for 86.6\% of testable genes (118,306 of 136,545; Table~\ref{tab:multi_method}).
+As expected, agreement was highest in mammals (87.4--96.6\%) and lowest in \textit{C.~elegans} (47.5\%; Fig.~\ref{fig:multi_consensus}).
+For the other seven species, only \texttt{homologene} returned human homologs.
+When backends differed, one set of homologs usually contained the other (71\% of cases); in 26\%, at least two backends shared no homolog (Fig.~\ref{fig:multi_conflicts}).
+No backend consistently returned the most mappings (Fig.~\ref{fig:multi_venn}).
 
-\subsection{Ortholog-converted gene sets closely match natively curated mouse sets}
+\subsection{Conflicting homologs matter most between distant species}
 
-Across 51 shared Reactome pathways, all three backends achieved high F1
-scores when comparing ortholog-converted human gene sets to natively
-curated mouse gene sets (Fig.~\ref{fig:msigdb_native}a).
-\texttt{gprofiler} achieved the highest F1 (0.93), followed by
-\texttt{homologene} (0.91) and \texttt{babelgene} (0.86).
-The pattern was consistent for 275 GO:BP terms, albeit with lower
-absolute scores (F1 = 0.77--0.84) reflecting greater divergence in
-fine-grained functional annotation between species.
-Jaccard similarity distributions confirmed the same method ranking
-(Fig.~\ref{fig:msigdb_native}b).
-\texttt{babelgene}'s lower recall (Reactome: 0.83; GO:BP: 0.69) reflects
-a paradoxical consequence of broader database aggregation: more source
-databases produce more many-to-many ortholog calls, and the
-\texttt{drop\_both\_species} strategy then removes these ambiguous genes,
-reducing net coverage.
-In contrast, \texttt{gprofiler}'s phylogenetic tree-based inference via
-Ensembl Compara produces fewer ambiguous calls, yielding both high
-precision and high recall (0.94; 0.79).
+Among the genes of 42 disease datasets that all backends could map, backends returned different sets of homologs for 11.8\% (mouse) and 7.5\% (rat), versus 31.2--43.6\% for zebrafish, fly and worm (Fig.~\ref{fig:conflict_effects}a).
+In zebrafish, most conflicts concerned additional paralogs, and only 5\% of genes had no homolog in common between at least two backends. This rose to about 10\% in fly and worm.
 
-A caveat applies to the absolute accuracy values: MSigDB's native mouse
-gene sets are curated using gene annotations that partly derive from
-Ensembl and NCBI, which are also upstream sources for \texttt{gprofiler}'s
-Ensembl Compara mappings.
-This shared provenance may confer a slight advantage to \texttt{gprofiler}
-in this benchmark.
-However, the pathway-level curation in MSigDB is independent of ortholog
-inference, and the relative ranking of backends---which is the primary
-finding---is not affected by this consideration.
+These conflicts affected enrichment results even though all backends started from the same genes (Fig.~\ref{fig:conflict_effects}b).
+For mouse and rat, 68\% and 71\% of enriched GO terms were found with all three backends, as were 97\% of the ten most enriched terms.
+For zebrafish, fly and worm, only 15--20\% of terms were found with all backends, and 35--70\% of the top ten.
+Using 1:1 orthologs only raised agreement to 69\% and 76\% in rodents and to 23--33\% in the distant species, but left few enriched terms in the latter (median 5--22 per dataset).
 
-\subsection{Known disease pathways are preserved after round-trip conversion}
+Dropping the conflicting genes is not a neutral solution.
+It changed the enriched terms more than dropping the same number of random genes in all five species (all adjusted $P < 10^{-5}$; Fig.~\ref{fig:conflict_effects}c), so these genes contribute disproportionately to the results.
 
-Using 42 human disease datasets from \texttt{GSEABenchmarkeR} with curated
-KEGG disease pathway associations as ground truth, we evaluated whether
-the known disease pathway is recovered after human--mouse--human round-trip
-conversion (Fig.~\ref{fig:gsea_roundtrip}).
-All methods performed comparably, with \texttt{gprofiler} and
-\texttt{homologene} achieving slightly lower mean ground-truth ranks
-(72--78) than \texttt{babelgene} (84) and \texttt{consensus} (85)
-(Fig.~\ref{fig:gsea_topk}).
-Gene retention after round-trip conversion averaged 77--86\% for
-\texttt{drop\_both\_species} strategies and up to 111\% for
-\texttt{keep\_both\_species} due to 1:many mapping expansion
-(Fig.~\ref{fig:gsea_retention}).
-The moderate recovery rates reflect both the inherent information loss
-during cross-species conversion and the stringency of requiring the exact
-disease pathway among top results, a realistic test of how ortholog
-mapping affects downstream biological interpretation.
+\subsection{Enrichment results depend moderately on the mapping}
 
-%% --- ADDED: within-species results ---
-\subsection{Within-species nomenclature conversion preserves near-perfect pathway identity}
+Of 2,069 unique GO:BP terms enriched across the 7 backend/strategy
+combinations, 1,379 (66.7\%) were found by all combinations and 160
+(7.7\%) by only one (Fig.~\ref{fig:enrichment_casestudy}a).
+All of the 25 most enriched terms were significant in every combination (Fig.~\ref{fig:enrichment_casestudy}c).
+Enrichment precision was highly correlated between combinations ($\rho$ = 0.956--0.998; Fig.~\ref{fig:enrichment_casestudy}b).
+The effect of the non-1:1 strategy depended on the backend: it was negligible for \texttt{homologene} ($\rho$ = 0.997 between strategies), small for \texttt{gprofiler} (0.989), and largest for \texttt{babelgene} (0.956), which returns more one-to-many homologs.
 
-Converting GO:BP gene sets between identifier formats within human
-(ENSEMBL, UniProt, RefSeq $\to$ HGNC symbol) preserved 99.5--100\% top-1
-Jaccard recovery across 200 sampled GO terms (Table~\ref{tab:within_species}).
-ENSEMBL and RefSeq achieved 100\% recovery, while UniProt showed 99.5\%
-(1 of 200 terms not ranked first), reflecting a small number of UniProt
-accessions that map to non-canonical gene symbols.
-The trivial SYMBOL $\to$ SYMBOL baseline confirmed 100\% recovery as expected.
-These results establish that within-species identifier conversion via
-\texttt{g:Convert} introduces negligible information loss, providing
-the $\sim$99.8\% data point at 0~MYA in the evolutionary divergence
-panel (Fig.~1, bottom right).
-This near-ceiling baseline means that the recovery declines observed at
-greater evolutionary distances (6--700~MYA) are attributable to genuine
-ortholog mapping uncertainty, not to identifier conversion artefacts.
-%% --- END ADDED ---
+\subsection{Converted gene sets closely match MSigDB mouse gene sets}
 
-\subsection{Non-human pairs show evolutionary distance gradient}
+With the default strategy, mean F1 scores for 1,291 Reactome pathways were 0.85 (\texttt{gprofiler}), 0.84 (\texttt{homologene}) and 0.79 (\texttt{babelgene}), and 0.85, 0.83 and 0.80 for 7,138 GO:BP terms (Fig.~\ref{fig:msigdb_native}).
+Two settings explain much of these differences:
+\begin{itemize}
+    \item \textbf{Outdated symbols in \texttt{homologene}.} With the updated table that the \texttt{homologene} package also provides (\texttt{homologeneData2}), F1 rose from 0.829 to 0.844 for GO:BP, close to \texttt{gprofiler} (0.846), and from 0.836 to 0.843 for Reactome (\texttt{gprofiler}: 0.853).
+    \item \textbf{Weakly supported pairs in \texttt{babelgene}.} By default, \texttt{orthogene} keeps all gene pairs in \texttt{babelgene}, which are supported by at least two databases. This creates many one-to-many mappings, which \texttt{drop\_both\_species} then removes. Requiring support from at least 3 databases raised F1 from 0.795 to 0.849 (GO:BP) and from 0.791 to 0.850 (Reactome), level with \texttt{gprofiler}.
+\end{itemize}
 
-The full species $\times$ species grid
-(Fig.~\ref{fig:go_species_grid}, \ref{fig:go_species_grid_bar})
-revealed a clear evolutionary distance gradient in GO term recovery.
-Mouse-to-rat mapping achieved 96--99\% top-1 recovery (Jaccard 0.86),
-confirming near-perfect conservation between closely related mammals.
-Vertebrate-to-vertebrate pairs (mouse/rat--zebrafish) achieved 62--69\%
-top-1, while vertebrate-to-invertebrate (mouse--fly/worm) dropped to
-24--46\%.
-\texttt{homologene} consistently outperformed \texttt{gprofiler} for
-distant species pairs, suggesting its conservative mappings avoid
-false matches in divergent genomes.
-\texttt{babelgene} could only be evaluated for pairs involving human,
-highlighting a practical limitation of its human-centric design.
+These scores should not be read as accuracy, because the gene sets are partly derived from homology.
+Changing only the letter case of the gene symbols gave an F1 of 0.84 (Reactome) and 0.83 (GO:BP), similar to the homology backends.
+With experimentally supported GO annotations only, F1 was much lower and nearly the same for all backends (\texttt{gprofiler} 0.192, \texttt{homologene} 0.189, \texttt{babelgene} 0.182), and \texttt{gprofiler} and \texttt{homologene} did not differ significantly (Holm-adjusted $P$ = 0.62).
 
-\subsection{Pathway-level recovery is robust across methods}
+\subsection{Combining backends best preserves enrichment results}
 
-To test whether gene-level mapping differences translate to pathway-level
-failures, we assessed cross-species pathway recovery.
-For each of 196 shared Reactome pathways, we converted the pathway's
-genes from one species to the other using each backend/strategy, then
-ranked all pathways in the target species by Jaccard overlap with the
-converted set (Fig.~\ref{fig:pathway_recovery}).
-In the human-to-mouse direction, all methods achieved 100\% top-1
-recovery: the correct mouse pathway was always the top-ranked hit.
-In the mouse-to-human direction, top-1 recovery ranged from 87--89\%
-across methods, with 97--98\% within the top 5.
-These results indicate that despite gene-level differences in Jaccard
-similarity (Fig.~\ref{fig:msigdb_native}), the core biological signal is
-sufficiently preserved by all backends for pathway-level analyses, and
-that method choice has minimal impact at this granularity.
+After human--mouse--human conversion of 42 disease datasets with the default strategy, the multi-method consensus retained the most input genes (91.3\%), followed by \texttt{gprofiler} (86.0\%), \texttt{homologene} (83.0\%) and \texttt{babelgene} (77.5\%; Fig.~\ref{fig:gsea_roundtrip}b).
+Its enrichment results were also the closest to those obtained without conversion (mean $\rho$ = 0.97, versus 0.93 for \texttt{homologene}, 0.90 for \texttt{gprofiler} and 0.80 for \texttt{babelgene}).
+With \texttt{keep\_both\_species}, \texttt{babelgene} retained 94.6\% of the input genes but also added many genes that were not in the input, which inflated the significance of the top pathway (Fig.~\ref{fig:gsea_roundtrip}a).
+With the updated \texttt{homologene} table, gene retention rose from 83.0\% to 85.7\%.
 
-\subsection{Moderate cross-method agreement on QfO reference species}
+The rank of the matching disease pathway was similar with conversion (mean 114--120) and without it (119; $n$ = 38), with no significant difference between backends (Fig.~\ref{fig:gsea_roundtrip}c).
+These pathways ranked low even without conversion, so this reflects the enrichment analysis rather than a loss caused by homolog mapping.
 
-Across 6 QfO mammalian species, pairwise Jaccard similarity between
-backends ranged from 0.53 (\texttt{gprofiler} vs.\ \texttt{babelgene}) to
-0.59 (\texttt{homologene} vs.\ \texttt{babelgene};
-Fig.~\ref{fig:qfo_benchmark}a), indicating that roughly 40--47\% of
-ortholog mappings are method-specific.
-Cross-validation rates were highest for \texttt{homologene} (85\% of
-mappings confirmed by another method), followed by \texttt{gprofiler}
-(73\%) and \texttt{babelgene} (70\%; Fig.~\ref{fig:qfo_benchmark}b).
-This is consistent with \texttt{homologene}'s more conservative mapping
-approach---it returns fewer total mappings ($\sim$17K) but those it returns
-are more likely to be corroborated by other sources
-(Fig.~\ref{fig:qfo_benchmark}c).
-These results reinforce the value of \texttt{orthogene}'s multi-method
-consensus feature, which leverages agreement across backends to identify
-high-confidence ortholog assignments.
+\subsection{Identifier conversion within human loses little information}
 
-\subsection{Summary: each backend excels on a different axis}
+Converting GO:BP gene sets between identifier formats within human recovered the correct term in 799 of 800 cases (Table~\ref{tab:within_species}).
+The exception was a term consisting mostly of microRNA genes, which do not encode proteins and have no UniProt accession.
+Identifier conversion therefore explains little of the loss seen between species. The remaining loss reflects homolog mapping as well as differences between species in how genes are annotated.
 
-Integrating results across all benchmarks reveals a consistent and
-complementary pattern (Fig.~\ref{fig:method_summary}).
-\texttt{gprofiler} achieves the highest accuracy against external ground
-truth (MSigDB native F1: 0.93 Reactome, 0.85 GO:BP), making it the
-preferred choice when mapping fidelity is paramount.
-\texttt{homologene} is the most conservative and reliable backend: it
-returns fewer mappings but those it returns have the highest
-cross-validation rate (85\% confirmed by another method) and produce the
-strongest enrichment signal after round-trip conversion.
-\texttt{babelgene} provides the broadest coverage ($\sim$22K mappings per
-species) but at the cost of lower precision and cross-validation (70\%).
-The multi-method consensus (\texttt{method="all"}) balances these
-trade-offs by selecting the most-supported ortholog per gene.
+\subsection{GO term recovery is similar across backends}
 
-Notably, the choice of non-1:1 strategy (\texttt{drop\_both\_species} vs.
-\texttt{keep\_both\_species}) has a consistently smaller effect than the
-choice of backend across all benchmarks (within-method effect size
-correlations $\rho >$0.98 vs.\ across-method $\rho \sim$0.95).
-This suggests that users can primarily focus on backend selection and use
-the default strategy with minimal impact on downstream results.
+On the 14 species pairs that all backends support, \texttt{gprofiler} recovered 72.2\% of GO terms, \texttt{babelgene} 70.5\% and \texttt{homologene} 70.3\% (Fig.~\ref{fig:divergence}b).
+The advantage of \texttt{gprofiler} was small but consistent: 1.7 percentage points over \texttt{babelgene} (95\% CI 0.6--2.9) and, across all 56 pairs, 3.4 points over \texttt{homologene} (2.4--4.5).
+The largest difference was between fly and worm, where \texttt{gprofiler} recovered 46--56\% and \texttt{homologene} 29--35\%.
+
+As expected, recovery was lower between distant species (Fig.~\ref{fig:divergence}a, \ref{fig:go_species_grid}, \ref{fig:go_species_grid_bar}). With \texttt{gprofiler}, it was 94--99\% for pairs separated by up to 90 million years, 62\% at 450 million years and 35\% at 700 million years.
+MF and CC terms were recovered more often than BP terms between distant species (Fig.~\ref{fig:go_multispecies}).
+\texttt{babelgene} cannot map between two non-human species.
+
+Converted genes were compared by name, as returned by each backend.
+Some names differ from current symbols: \texttt{homologene} uses names from 2014, and g:Profiler gives many zebrafish genes the name of their human homolog.
+Comparing gene IDs instead changed mean recovery on the 14 pairs little (\texttt{gprofiler} 72.4\%, \texttt{homologene} 71.4\%, \texttt{babelgene} 70.6\%).
+
+Many of these annotations were themselves transferred by homology.
+Across species, 49--88\% of direct gene--term annotations were supported only by homology or electronic evidence (100\% in chimpanzee and macaque).
+With experimental evidence only, \texttt{gprofiler} recovered 35\% of terms between human and rodents, 12\% at 450 million years and 9\% at 700 million years, and backends differed by less than one percentage point on average (Fig.~\ref{fig:divergence}c).
+Sparser annotation explains part of this drop: an equally small random sample of all annotations gave 69\%, 27\% and 20\%.
+
+\subsection{Pathway-level recovery is similar across backends}
+
+With the default strategy, the correct Reactome pathway ranked first for 89.5--92.1\% of pathways from mouse to human and 94.5--95.6\% from human to mouse (Fig.~\ref{fig:pathway_recovery}).
+Backends differed by at most 2.6 percentage points.
+However, changing only the letter case of the gene symbols gave similar results (92.8\% and 95.7\%), so this test is easy for human and mouse and cannot separate the backends.
+
+\subsection{Mappings are largely shared between backends in mammals}
+
+Mean pairwise Jaccard similarity between backends in 6 mammals was 0.85 (\texttt{gprofiler} and \texttt{babelgene}), 0.75 (\texttt{homologene} and \texttt{babelgene}) and 0.74 (\texttt{gprofiler} and \texttt{homologene}; Fig.~\ref{fig:qfo_benchmark}a).
+Of all gene pairs, 96.2\% from \texttt{gprofiler}, 93.1\% from \texttt{babelgene} and 85.1\% from \texttt{homologene} were also returned by another backend (Fig.~\ref{fig:qfo_benchmark}b).
+The lower value for \texttt{homologene} is mostly due to genes that the other backends do not map. When another backend mapped the same gene, 98.9\% of \texttt{homologene} pairs were confirmed, versus 96.9\% for \texttt{gprofiler} and 94.7\% for \texttt{babelgene}.
+Coverage depended on the input (Fig.~\ref{fig:qfo_benchmark}c). \texttt{homologene} returned the most mappings for genes listed in HomoloGene, and \texttt{gprofiler} and \texttt{babelgene} returned more for the combined gene list of all backends.
+
+\subsection{Summary: backends perform similarly}
+
+With identical inputs, the three backends performed similarly on most benchmarks (Fig.~\ref{fig:method_summary}).
+\texttt{gprofiler} ranked first on six of eight measures and \texttt{homologene} on two, mostly by a few percentage points.
+\texttt{babelgene} ranked lowest on six, partly because it returns weakly supported pairs, which can be filtered out.
+Because most available annotations depend on homology, we cannot say which backend is the most accurate.
+Combining backends kept more genes and best preserved enrichment results, and it shows where databases disagree.
 
 \subsubsection{Practical recommendations}
 
 Based on these findings, we suggest the following guidelines:
 \begin{itemize}
-    \item \textbf{Default}: Use \texttt{method="gprofiler"} for the best
-        balance of accuracy and coverage.
+    \item \textbf{Default}: Use \texttt{method="gprofiler"}. It supports the most species and performed slightly better on most benchmarks.
     \item \textbf{Speed or offline}: Use \texttt{method="homologene"} or
         \texttt{method="babelgene"} when internet access is limited or
         rapid turnaround is needed.
-    \item \textbf{High confidence}: Use \texttt{method="all"} to obtain
-        multi-method consensus mappings, and inspect conflicts with
-        \texttt{report\_conflicts()} for genes of particular interest.
-    \item \textbf{Exploratory}: Use \texttt{method="babelgene"} when
-        maximising gene coverage is more important than conservative
-        mapping (e.g.\ initial screening).
-    \item \textbf{Validation}: Use \texttt{query\_oma()} to cross-check
-        conflicting assignments against the OMA database.
+    \item \textbf{Combining evidence}: Use \texttt{method="all"} to keep more genes and to see which backends support each mapping.
+    \item \textbf{Distant species or key genes}: Inspect conflicts with \texttt{report\_conflicts()}, and use \texttt{query\_oma()} to cross-check them against the OMA database.
+    \item \textbf{Non-1:1 strategy}: This choice matters most for backends that return many one-to-many homologs, especially \texttt{babelgene}.
 \end{itemize}
 
-\subsection{orthogene outperforms biomaRt in speed and reliability}
+\subsection{orthogene adds homology evidence beyond Ensembl}
 
-In a head-to-head comparison, \texttt{orthogene}'s local backends
-completed genome-wide mouse-to-human ortholog conversion in $<$0.3~s,
-while \texttt{biomaRt} took 29.6~s for a simple gene list query (no
-orthologs) and failed with a server-side database error on the ortholog
-query itself (Table~\ref{tab:biomart_comparison}).
-Beyond performance, \texttt{orthogene} provides access to multiple
-independent orthology sources, built-in non-1:1 strategies, multi-method
-consensus, and offline capability; features absent from \texttt{biomaRt}.
+\texttt{biomaRt} and the \texttt{gprofiler} backend both rely on Ensembl and performed almost identically: they mapped similar percentages of genes (66.2\% and 69.4\% of HomoloGene genes; 80.0\% and 79.8\% of Ensembl protein-coding genes, 12 species) and agreed equally well with MSigDB mouse gene sets (mean F1 for GO:BP: 0.847 and 0.846; Reactome: 0.854 and 0.853).
+
+The advantage of \texttt{orthogene} comes from its other databases (Fig.~\ref{fig:biomart_comparison}).
+In the 12 species for which \texttt{biomaRt} offers human homologs, the three backends together mapped 87.0\% of HomoloGene genes and 85.5\% of Ensembl protein-coding genes.
+Part of this gain comes from older gene names that Ensembl no longer lists: looking up synonyms first raised the coverage of \texttt{biomaRt} from 66.2\% to 70.8\% of HomoloGene genes.
+In the other 8 species (plants, fungi and mosquito), for which \texttt{biomaRt} offers no human homologs, \texttt{orthogene} mapped 26.9\% of HomoloGene genes, mostly with \texttt{homologene}.
+
+Of the gene pairs that only \texttt{orthogene} returned, 25.0\% (HomoloGene genes) and 37.4\% (Ensembl genes) were supported by at least three databases other than Ensembl.
+More were supported by at least two (50.5\% and 90.2\%), but this is a weak criterion, because every pair in \texttt{babelgene} is listed by two or more databases.
+These additional pairs were less well supported than those that both tools returned, of which 80.0\% and 72.3\% had support from at least three other databases, so they should be used with more caution.
+
+\texttt{biomaRt} had advantages of its own. From the Ensembl gene list, it returned more 1:1 orthologs (68.9\% of genes) than any single \texttt{orthogene} backend (57.6--67.8\%), although \texttt{method="all"} returned more (73.4\%). It also gives access to archived Ensembl releases and provides details on each homology relationship (Supplementary Table~\ref{tab:biomart_comparison}).
+
+Converting all mouse genes took a median of 0.16~s with \texttt{homologene}, 0.17~s with \texttt{babelgene} (1.8~s on first use), 5.6~s with \texttt{gprofiler}, 6.7~s with all backends and 7.8~s with \texttt{biomaRt}.
+
+\subsection{BioMart availability}
+
+\texttt{biomaRt} needs a connection to Ensembl servers. All 26 genome-wide homolog queries succeeded in our first run, but a second run on the same day was interrupted when the servers stopped responding for about 10 minutes.
+This was not an isolated event. In 2019, an Ensembl developer explained that BioMart ``has not scaled well'' with the growing number of species \cite{lyle_biomart_2019}. In September 2026, Ensembl reported that heavy traffic was causing access failures and very slow performance on its archive sites \cite{batista_da_rocha_service_2026}, which now host BioMart \cite{batista_da_rocha_biomart_2026}. The \texttt{biomaRt} documentation also notes that connection problems are ``not uncommon'' \cite{smith_accessing_2026}. A recent comparison of annotation tools likewise noted that the need for an internet connection prevents offline use and limits reproducibility \cite{cavallaro_geneslator_2026}.
+
+The long-term availability of BioMart is also limited. Ensembl has announced that it will not move to the new Ensembl site, where a different data mining tool is in development, and that release 116 (June 2026) is the final version of the legacy services \cite{batista_da_rocha_biomart_2026}. The archive of release 116 is expected to remain online until June 2031, while older releases are now kept for three years \cite{batista_da_rocha_archives_2026}.
+
+These problems are not specific to Ensembl. In a 133-day survey of 2,396 published bioinformatics web tools, only 31\% were always available \cite{kern_lifetime_2020}. The \texttt{gprofiler} backend also relies on a web service and on Ensembl data, so it carries similar risks. The \texttt{homologene} and \texttt{babelgene} backends run locally: with all network access blocked, both still converted genes between species, as did \texttt{method="all"}, which then uses only these two. Their data are fixed by package version, which helps reproducibility but means that they do not include the latest annotations (\texttt{babelgene} 22.9 contains HCOP data from 2022; the final HomoloGene release is from 2014).
 
 \newpage
 
@@ -495,29 +407,30 @@ consensus, and offline capability; features absent from \texttt{biomaRt}.
 % Change the format of the figure number
 \begin{table}[htbp]
 \centering
+\renewcommand{\arraystretch}{1.15}
 \begin{tabularx}{\textwidth}{|l|Y|Y|Y|}
 \hline
-\textbf{Feature} & \textbf{\texttt{gprofiler2}} & \textbf{\texttt{homologene}} & \textbf{\texttt{babelgene}} \\ \hline \hline
+\textbf{Feature} & \textbf{\texttt{gprofiler}} & \textbf{\texttt{homologene}} & \textbf{\texttt{babelgene}} \\ \hline \hline
 
-Reference organisms &
-700+ &
-20+ &
-19 (cannot convert between pairs of non-human species) \\ \hline
+Organisms &
+758 (664 distinct species) &
+21 &
+Human and 19 others \\ \hline
 
-Gene mappings &
-More comprehensive &
-Less comprehensive &
-More comprehensive \\ \hline
+Pairs of non-human species &
+Yes &
+Yes &
+No \\ \hline
+
+Homology databases &
+Ensembl Compara &
+HomoloGene &
+HGNC Comparison of Orthology Predictions (HCOP), which aggregates 14 databases: eggNOG, Ensembl Compara, HGNC, HomoloGene, InParanoid, NCBI Gene Orthology, OMA, OrthoDB, OrthoMCL, Panther, PhylomeDB, PomBase, TreeFam, and ZFIN (2--12 per species pair) \\ \hline
 
 Updates &
-Frequent &
-Less frequent &
-Less frequent \\ \hline
-
-Orthology databases &
-Ensembl, HomoloGene, WormBase &
-HomoloGene &
-HGNC Comparison of Orthology Predictions (HCOP), including eggNOG, Ensembl Compara, HGNC, HomoloGene, InParanoid, NCBI Gene Orthology, OMA, OrthoDB, OrthoMCL, Panther, PhylomeDB, TreeFam, and ZFIN \\ \hline
+With new Ensembl releases &
+Final HomoloGene release (build 68, 2014); an updated table is available in the \texttt{homologene} package &
+With new package versions (latest: 22.9, September 2022) \\ \hline
 
 Data location &
 Remote &
@@ -527,15 +440,15 @@ Local \\ \hline
 Internet connection &
 Required &
 Not required &
-Not required \\ \hline
+Not required after the first download \\ \hline
 
 Speed &
-Slower &
-Faster &
-Medium \\ \hline
+Seconds &
+$<$1 second &
+$<$1 second after first use \\ \hline
 
 \end{tabularx}
-\caption{\textbf{Comparison of orthology inference backends supported by \texttt{orthogene}.} Backends differ in organism coverage, data provenance, update frequency, and computational performance, allowing users to select an appropriate strategy based on analytical context.}
+\caption{\textbf{Comparison of homology backends supported by \texttt{orthogene}.} Backends differ in organism coverage, data sources, update frequency, and speed, allowing users to select the one that suits their analysis. The sources overlap: \texttt{babelgene} includes Ensembl Compara and HomoloGene. Run times are shown in Fig.~\ref{fig:bench_barplot}.}
 \label{tab:backends}
 \end{table}
 
@@ -569,41 +482,63 @@ Medium \\ \hline
 
 \begin{table}[htbp]
 \centering
-\caption{\textbf{Multi-method ortholog consensus benchmark across 20 model organisms.}
-For each species, all available \texttt{orthogene} backends (\texttt{gprofiler}, \texttt{homologene}, \texttt{babelgene}) were queried with the full set of known genes, and ortholog mappings to human were compared.
-\textit{Methods}: number of backends that returned results;
-\textit{Input genes}: total genes queried;
-\textit{Mapped genes}: unique input genes with $\geq$1 ortholog mapping from any method;
-\textit{Consensus}: genes for which all responding methods agree on the same ortholog;
-\textit{Conflict}: genes with differing assignments across methods;
-\textit{\% Consensus}: percentage of mapped genes with consensus.
+\caption{\textbf{Agreement between homology backends across 20 model organisms.}
+All genes listed in HomoloGene for each species were mapped to human with all three \texttt{orthogene} backends (\texttt{gprofiler}, \texttt{homologene}, \texttt{babelgene}).
+\textit{Backends}: number of backends that returned at least one human homolog;
+\textit{Input}: genes queried;
+\textit{Mapped}: genes with a human homolog from any backend;
+\textit{Testable}: genes mapped by at least two backends;
+\textit{Agree}: testable genes for which all responding backends returned the same homolog(s);
+\textit{\% Agree}: percentage of testable genes.
 }
 \label{tab:multi_method}
 \small
 \begin{tabular}{l c r r r r r}
 \toprule
-\textbf{Species} & \textbf{Methods} & \textbf{Input} & \textbf{Mapped} & \textbf{Consensus} & \textbf{Conflict} & \textbf{\% Cons.} \\
+\textbf{Species} & \textbf{Backends} & \textbf{Input} & \textbf{Mapped} & \textbf{Testable} & \textbf{Agree} & \textbf{\% Agree} \\
 \midrule
-\textit{Pan troglodytes}              & 3 & 18,703 & 21,894 & 18,153 &  3,741 & 82.91 \\
-\textit{Macaca mulatta}               & 3 & 16,816 & 23,206 & 17,550 &  5,656 & 75.63 \\
-\textit{Canis lupus familiaris}       & 3 & 18,117 & 20,601 & 16,936 &  3,665 & 82.21 \\
-\textit{Bos taurus}                   & 3 & 18,796 & 21,953 & 17,371 &  4,582 & 79.13 \\
-\textit{Mus musculus}                 & 3 & 21,207 & 24,528 & 19,145 &  5,383 & 78.05 \\
-\textit{Rattus norvegicus}            & 3 & 20,616 & 23,895 & 19,189 &  4,706 & 80.31 \\
-\textit{Gallus gallus}                & 3 & 14,594 & 16,929 & 13,557 &  3,372 & 80.08 \\
-\textit{Xenopus tropicalis}           & 3 & 18,382 & 21,973 & 15,131 &  6,842 & 68.86 \\
-\textit{Danio rerio}                  & 3 & 20,895 & 29,108 & 17,115 & 11,993 & 58.80 \\
-\textit{Drosophila melanogaster}      & 3 &  8,438 & 11,525 &  5,910 &  5,615 & 51.28 \\
-\textit{Anopheles gambiae}            & 2 &  8,428 &  8,428 &  4,019 &  4,409 & 47.69 \\
-\textit{Caenorhabditis elegans}       & 3 &  7,545 & 10,994 &  5,681 &  5,313 & 51.67 \\
-\textit{Arabidopsis thaliana}         & 2 & 19,013 & 19,013 & 15,679 &  3,334 & 82.46 \\
-\textit{Oryza sativa}                 & 2 & 16,106 & 16,106 & 13,402 &  2,704 & 83.21 \\
-\textit{Saccharomyces cerevisiae}     & 3 &  4,579 &  4,848 &  3,174 &  1,674 & 65.47 \\
-\textit{Schizosaccharomyces pombe}    & 3 &  3,018 &  4,460 &  1,945 &  2,515 & 43.61 \\
-\textit{Kluyveromyces lactis}         & 1 &  4,283 &  1,246 &  1,243 &      3 & 99.76 \\
-\textit{Eremothecium gossypii}        & 2 &  3,874 &  3,874 &  2,668 &  1,206 & 68.87 \\
-\textit{Neurospora crassa}            & 2 &  5,807 &  5,807 &  4,296 &  1,511 & 73.98 \\
-\textit{Magnaporthe oryzae}           & 2 &  6,598 &  6,598 &  4,999 &  1,599 & 75.77 \\
+\textit{Pan troglodytes} & 3 & 18,703 & 17,799 & 15,622 & 15,094 & 96.6 \\
+\textit{Macaca mulatta} & 3 & 16,816 & 15,756 & 11,877 & 11,094 & 93.4 \\
+\textit{Canis lupus familiaris} & 3 & 18,117 & 16,994 & 14,864 & 14,161 & 95.3 \\
+\textit{Bos taurus} & 3 & 18,796 & 17,338 & 15,171 & 14,345 & 94.6 \\
+\textit{Mus musculus} & 3 & 21,207 & 18,493 & 16,436 & 14,358 & 87.4 \\
+\textit{Rattus norvegicus} & 3 & 20,616 & 17,953 & 15,435 & 14,042 & 91.0 \\
+\textit{Gallus gallus} & 3 & 14,594 & 13,370 & 11,155 & 10,405 & 93.3 \\
+\textit{Xenopus tropicalis} & 3 & 18,382 & 14,670 & 11,529 & 8,949 & 77.6 \\
+\textit{Danio rerio} & 3 & 20,895 & 16,464 & 11,401 & 8,659 & 75.9 \\
+\textit{Drosophila melanogaster} & 3 & 8,438 & 6,826 & 5,448 & 3,021 & 55.5 \\
+\textit{Anopheles gambiae} & 1 & 8,428 & 4,409 & -- & -- & -- \\
+\textit{Caenorhabditis elegans} & 3 & 7,545 & 5,591 & 4,210 & 2,001 & 47.5 \\
+\textit{Arabidopsis thaliana} & 1 & 19,013 & 3,334 & -- & -- & -- \\
+\textit{Oryza sativa} & 1 & 16,106 & 2,704 & -- & -- & -- \\
+\textit{Saccharomyces cerevisiae} & 3 & 4,579 & 2,985 & 2,399 & 1,568 & 65.4 \\
+\textit{Schizosaccharomyces pombe} & 2 & 3,018 & 2,049 & 998 & 609 & 61.0 \\
+\textit{Kluyveromyces lactis} & 1 & 4,283 & 1,246 & -- & -- & -- \\
+\textit{Eremothecium gossypii} & 1 & 3,874 & 1,206 & -- & -- & -- \\
+\textit{Neurospora crassa} & 1 & 5,807 & 1,511 & -- & -- & -- \\
+\textit{Magnaporthe oryzae} & 1 & 6,598 & 1,599 & -- & -- & -- \\
+\midrule
+All testable species & & 191,706 & 166,288 & 136,545 & 118,306 & 86.6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{\textbf{Recovery of GO terms after identifier conversion within human.}
+Gene lists of 200 GO:BP terms were retrieved in each identifier format, converted to HGNC symbols with \texttt{gprofiler2::gconvert()}, and ranked against 4,854 GO:BP terms by Jaccard similarity.
+\textit{Recovered}: terms for which the correct term ranked first.
+}
+\label{tab:within_species}
+\small
+\begin{tabular}{l r r r}
+\toprule
+\textbf{Identifier format} & \textbf{Terms} & \textbf{Recovered} & \textbf{Median Jaccard} \\
+\midrule
+Ensembl gene ID & 200 & 200 (100.0\%) & 1.000 \\
+UniProt accession & 200 & 199 (99.5\%) & 0.974 \\
+RefSeq ID & 200 & 200 (100.0\%) & 1.000 \\
+Entrez ID (with \texttt{numeric\_ns}) & 200 & 200 (100.0\%) & 1.000 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -614,59 +549,59 @@ For each species, all available \texttt{orthogene} backends (\texttt{gprofiler},
 
 \begin{table}[htbp]
 \centering
-\caption{\textbf{Feature comparison between \texttt{orthogene} and \texttt{biomaRt} for ortholog mapping.}
-Beyond differences in programming interface, \texttt{orthogene} provides several biological and methodological advantages over \texttt{biomaRt}, including access to multiple independent orthology sources, built-in non-1:1 mapping strategies, multi-method consensus, and offline-capable backends.
-Practical limitations of \texttt{biomaRt} include a hard 5-minute server-side timeout, a recommendation to query no more than 500 filter values at a time, and frequent server availability issues.
+\caption{\textbf{Comparison of \texttt{orthogene} and \texttt{biomaRt} for homolog mapping.}
+Features of \texttt{orthogene} and \texttt{biomaRt} 2.66.1. The \texttt{gprofiler} backend of \texttt{orthogene} is also based on Ensembl, so the two tools share one data source.
 }
 \label{tab:biomart_comparison}
 \small
-\begin{tabularx}{\textwidth}{|l|Y|Y|}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{4.2cm}|Y|Y|}
 \hline
 \textbf{Feature} & \textbf{\texttt{orthogene}} & \textbf{\texttt{biomaRt}} \\ \hline \hline
 
-Orthology databases &
-3 backends: Ensembl Compara + HomoloGene + WormBase (gprofiler), HomoloGene, HCOP aggregating 13 databases including OMA, InParanoid, eggNOG, OrthoDB, PhylomeDB, TreeFam (babelgene) &
-Ensembl Compara only \\ \hline
+Homology databases &
+Ensembl Compara (\texttt{gprofiler}), HomoloGene (\texttt{homologene}), and 14 databases via HCOP (\texttt{babelgene}) &
+Ensembl Compara by default; other BioMart servers can be queried \\ \hline
 
-Species coverage &
-700+ (via gprofiler) &
-$\sim$200 (Ensembl genomes) \\ \hline
+Human homologs for the 20 species in Supplementary Table~\ref{tab:multi_method} &
+20 species &
+12 species \\ \hline
 
-Non-1:1 handling &
-5 built-in strategies + matrix aggregation &
-Manual filtering required \\ \hline
+Evidence for each gene pair &
+Supporting backends (\texttt{method="all"}) and number of supporting databases (\texttt{babelgene}) &
+Homology type, confidence, and percent identity from Ensembl \\ \hline
 
-Matrix integration &
-Direct conversion of expression matrices &
-Not supported; gene lists only \\ \hline
+Conflicts between databases &
+Reported (\texttt{report\_conflicts()}) &
+Not applicable (single source) \\ \hline
 
-Multi-method consensus &
-Yes (\texttt{method="all"}) &
-N/A (single source) \\ \hline
+Non-1:1 homologs &
+5 built-in strategies and aggregation of expression matrices &
+Filtering by Ensembl homology type \\ \hline
 
-Conflict detection &
-Yes (\texttt{report\_conflicts()}) &
-N/A \\ \hline
+Expression matrices &
+Converted directly &
+Gene lists only \\ \hline
 
-Gene name auto-detection &
-HGNC, Ensembl, RefSeq, UniProt (mixed formats accepted) &
-Must specify filter type explicitly \\ \hline
+Input identifiers &
+Detected automatically with \texttt{gprofiler}; gene symbols with \texttt{homologene} and \texttt{babelgene} &
+Identifier type must be specified \\ \hline
 
-Offline capable &
+Fixed database versions &
+Local backends are fixed by package version; \texttt{gprofiler} uses the current server version by default &
+Archived Ensembl releases can be selected; most are kept for three years \cite{batista_da_rocha_archives_2026} \\ \hline
+
+Future updates &
+\texttt{gprofiler} is updated from Ensembl, and \texttt{babelgene} with new CRAN versions (current data: 2022); HomoloGene is final (2014) &
+None after Ensembl 116, as BioMart will not move to the new Ensembl site \cite{batista_da_rocha_biomart_2026} \\ \hline
+
+Offline use &
 Yes (\texttt{homologene}, \texttt{babelgene}) &
-No (requires Ensembl API) \\ \hline
+Only for repeated queries (local cache) \\ \hline
 
-Batch optimisation &
-Chunking with retry logic + optional parallelisation &
-Sequential batches of 500; no parallelisation \\ \hline
-
-Query timeout risk &
-Rare (local backends); gprofiler has retry logic &
-Common (5-minute hard limit; queries $>$500 values auto-batched sequentially) \\ \hline
-
-Server reliability &
-Local backends always available; gprofiler mirrors available &
-Subject to Ensembl server load and downtime \\ \hline
+Server dependence &
+None for local backends; \texttt{gprofiler} depends on the g:Profiler server &
+Depends on Ensembl servers \\ \hline
 
 \end{tabularx}
 \end{table}
@@ -676,9 +611,9 @@ Subject to Ensembl server load and downtime \\ \hline
 \section{Supplementary Figures}
 \FloatBarrier
 
-\begin{figure}
+\begin{figure}[!ht]
     \centering
-    \includegraphics[width=1.0\linewidth]{figures/homologs.pdf}
+    \includegraphics[width=0.85\linewidth]{figures/homologs.pdf}
     \caption{\footnotesize \textbf{Diagrammatic explanation of the differences between homologs, orthologs and paralogs.} 
     \textit{Homologs}: A broad supercategory of genes that are evolutionarily derived from a common ancestral gene. 
     \textit{Orthologs}: A subcategory of homologs derived from a single ancestral gene in the last common ancestor. 
@@ -691,8 +626,9 @@ Subject to Ensembl server load and downtime \\ \hline
 \begin{figure}
     \centering
     \includegraphics[width=1.0\linewidth]{figures/orthotree.pdf}
-    \caption{\footnotesize \textbf{Phylogenetic tree of 20 different organisms colored by the number of one-to-one homologs they share with humans.} 
+    \caption{\footnotesize \textbf{Phylogenetic tree of 20 different organisms colored by the number of one-to-one homologs they share with humans.}
 Silhouette color indicates the number of one-to-one orthologs that species shares with humans. This plot was generated using \textit{orthogene::plot\_orthotree(method="babelgene")}. The percentage of human genes that have one-to-one homologs with each species is shown under the species scientific name label, and represented as the size of the inner dot within each species' respective circle.
+Silhouettes are from PhyloPic (\url{https://www.phylopic.org}), recolored, and are in the public domain, except: chimpanzee, K. R. Caspar (CC BY 3.0); horse, M. Yrayzoz, vectorized by T. M. Keesey (CC BY 3.0); cow, DFoidl, modified by T. M. Keesey (CC BY-SA 3.0); pig, G. Palomo-Munoz (CC BY 4.0); opossum, P. Myers, traced by J. P. F. Moutinho (CC BY-NC-SA 3.0); chicken, E. Price (CC BY 4.0); frog, S. Miranda-Rottmann (CC BY 3.0).
     }
     \label{fig:orthotree}
 \end{figure}
@@ -708,12 +644,13 @@ Silhouette color indicates the number of one-to-one orthologs that species share
  \newpage
 \begin{figure}
     \centering
-    \includegraphics[width=1.0\linewidth]{figures/bench_barplot.pdf}
-    \caption{\footnotesize \textbf{Homology conversion backends show considerable variability in performance across model organisms.} 
-     \textbf{a}, The number of genes retrieved using \texttt{orthogene::all\_genes()} with each backend method (\texttt{babelgene}, \texttt{gprofiler}, \texttt{homologene}). Missing dots above distinguish missing values (e.g. due to a species not being available with a certain method) from values close to or at 0.
-     \textbf{b}, The time (seconds) it took for each method to run \texttt{orthogene::all\_genes()}.
-     \textbf{c}, The number of genes returned after running \texttt{orthogene::convert\_orthologs()} using all human genes (from \texttt{orthogene::all\_genes()} run with the same backend method) as input.
-     \textbf{d}, Run time in seconds for each \texttt{orthogene::convert\_orthologs()} function call. 
+    \includegraphics[width=0.95\linewidth]{figures/bench_barplot.pdf}
+    \caption{\footnotesize \textbf{Number of genes retrieved and mapped, and run time, for each homology backend across 21 organisms.}
+     \textbf{a}, The number of genes retrieved using \texttt{orthogene::all\_genes()} with each backend (\texttt{babelgene}, \texttt{gprofiler}, \texttt{homologene}). Dots above the bars distinguish species that a backend does not support (no dot) from values at or close to 0.
+     \textbf{b}, Run time in seconds of \texttt{orthogene::all\_genes()}.
+     \textbf{c}, The number of unique human genes returned by \texttt{orthogene::convert\_orthologs()} when converting all genes of each species (from \texttt{orthogene::all\_genes()} with the same backend) to human with the default strategy. For human, the input genes are returned without conversion.
+     \textbf{d}, Run time in seconds of each \texttt{orthogene::convert\_orthologs()} call.
+     Run times are medians of repeated runs and are not shown for calls that returned no genes.
      }
     \label{fig:bench_barplot}
 \end{figure}
@@ -723,11 +660,11 @@ Silhouette color indicates the number of one-to-one orthologs that species share
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=1.0\linewidth]{figures/multi_method_consensus.pdf}
-    \caption{\footnotesize \textbf{Cross-method ortholog consensus rate varies by evolutionary distance from human.}
-    For each of 20 model organisms, all available \texttt{orthogene} backends (up to three: \texttt{gprofiler}, \texttt{homologene}, \texttt{babelgene}) were queried and their ortholog-to-human assignments compared.
-    The bar shows the percentage of mapped genes for which all responding methods agree on the same ortholog; bar labels indicate the consensus rate.
-    The dot panel on the right indicates which methods were tested for each species (filled circle = tested).
-    Closely related mammals show the highest consensus ($\sim$80--83\%), while more evolutionarily distant species such as \textit{D.\ melanogaster} and \textit{A.\ gambiae} show considerably lower agreement ($\sim$47--51\%).
+    \caption{\footnotesize \textbf{Agreement between homology backends for 20 model organisms.}
+    All genes listed in HomoloGene for each species were mapped to human with each \texttt{orthogene} backend.
+    Bars show the percentage of testable genes (mapped by at least two backends; $n$ in parentheses) for which all responding backends returned the same human homolog(s).
+    Filled circles indicate that a backend returned at least one human homolog for that species.
+    Seven species cannot be tested because only \texttt{homologene} returned human homologs.
     }
     \label{fig:multi_consensus}
 \end{figure}
@@ -737,10 +674,11 @@ Silhouette color indicates the number of one-to-one orthologs that species share
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=1.0\linewidth]{figures/multi_method_conflicts.pdf}
-    \caption{\footnotesize \textbf{Number of genes with conflicting ortholog assignments across backends.}
-    Bar labels indicate the conflict count; the dot panel on the right shows which methods were tested for each species.
-    \textit{D.\ rerio} (11,993 conflicts) and \textit{X.\ tropicalis} (6,842) exhibit the highest absolute conflict counts, consistent with their greater evolutionary distance from human and the presence of large paralog families.
-    When conflicting assignments are detected, \texttt{orthogene} emits an informative message advising the user to consult specialised orthology databases (OMA, inParanoid, eggNOG, OrthoDB) for further inspection.
+    \caption{\footnotesize \textbf{Genes with more than one human homolog across backends.}
+    Colours show how the backends differ: at least two backends share no homolog (dark red), their homologs partly overlap (red), or one set contains the other (orange).
+    Grey bars are genes with several homologs but no disagreement, either because all responding backends returned the same set or because only one backend mapped the gene.
+    Labels show the number of genes on which backends disagree, followed by the total.
+    For these genes, \texttt{orthogene} emits an informative message advising the user to consult specialised orthology databases (OMA, InParanoid, eggNOG, OrthoDB).
     }
     \label{fig:multi_conflicts}
 \end{figure}
@@ -749,13 +687,26 @@ Silhouette color indicates the number of one-to-one orthologs that species share
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=1.0\linewidth]{figures/multi_method_venn.pdf}
-    \caption{\footnotesize \textbf{Area-proportional Euler diagrams of ortholog mapping overlap across backends for six model organisms.}
-    For each species, all known genes were mapped to human orthologs using the available \texttt{orthogene} backends (\texttt{gprofiler}: orange; \texttt{homologene}: dark blue; \texttt{babelgene}: sky blue).
-    Circle areas are proportional to the number of unique (input gene, ortholog gene) mappings produced by each method; overlap regions show shared assignments.
-    Closely related species (\textbf{a--c}) show large three-way overlap, while more distant species (\textbf{d--f}) exhibit greater method-specific mappings.
+    \includegraphics[width=0.88\linewidth]{figures/multi_method_venn.pdf}
+    \caption{\footnotesize \textbf{Overlap of homolog mappings across backends for six model organisms.}
+    For each species, all genes listed in HomoloGene were mapped to human using each \texttt{orthogene} backend (\texttt{gprofiler}: orange; \texttt{homologene}: dark blue; \texttt{babelgene}: sky blue).
+    Areas are approximately proportional to the number of unique (input gene, human homolog) pairs. Numbers show the exact counts.
     }
     \label{fig:multi_venn}
+\end{figure}
+
+\newpage
+
+\begin{figure}[!ht]
+    \centering
+    \includegraphics[width=1.0\linewidth]{figures/fig_conflict_effects.pdf}
+    \caption{\footnotesize \textbf{Effect of conflicting homologs on enrichment results.}
+    The top 500 genes of 42 human disease datasets were converted to five species with each backend, keeping all homologs, and tested for GO:BP enrichment.
+    \textbf{a}, Percentage of genes mapped by all backends for which the backends returned different sets of homologs. Colours show whether one set contained the other, the sets partly overlapped, or at least two backends had no homolog in common.
+    \textbf{b}, Percentage of enriched GO:BP terms found with all three backends, per dataset. Dark blue, only genes mapped by all backends, so that differences are due to conflicting homologs. Light blue, all genes that each backend maps.
+    \textbf{c}, Overlap of the enriched terms before and after removing the conflicting genes (red) or the same number of random genes (grey; mean of 20 draws), averaged over backends.
+    }
+    \label{fig:conflict_effects}
 \end{figure}
 
 \newpage
@@ -763,12 +714,12 @@ Silhouette color indicates the number of one-to-one orthologs that species share
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=1.0\linewidth]{figures/fig_enrichment_casestudy.pdf}
-    \caption{\footnotesize \textbf{Pathway enrichment is sensitive to ortholog mapping strategy.}
-    Top 500 mouse microglia marker genes were converted to human orthologs using each backend and non-1:1 strategy, then enriched for GO:BP terms.
-    \textbf{a}, Histogram of how many method/strategy combinations support each enriched term; 62\% are found by all combinations, 13.8\% by only one.
-    \textbf{b}, Spearman correlation of enrichment precision (effect size) across significant terms ($n$ = 2,336). Method choice introduces more variation ($\rho \sim$0.95) than strategy choice within the same backend ($\rho >$0.98).
-    \textbf{c}, Top 25 GO:BP terms across all combinations. Core immune terms expected for microglia are robust, while other terms are strategy-sensitive.
-    Solid outlines = \texttt{drop\_both\_species}; dashed = \texttt{keep\_both\_species}.
+    \caption{\footnotesize \textbf{Effect of homology backend and strategy on pathway enrichment.}
+    The top 500 mouse microglia marker genes were converted to human using each backend and non-1:1 strategy, then tested for GO:BP enrichment.
+    \textbf{a}, Number of backend/strategy combinations in which each of the 2,069 enriched terms was significant.
+    \textbf{b}, Spearman correlation of enrichment precision (the share of query genes annotated to a term) between combinations.
+    \textbf{c}, The 25 most enriched GO:BP terms, all of which were significant in every combination.
+    dbs, \texttt{drop\_both\_species}; kbs, \texttt{keep\_both\_species}.
     }
     \label{fig:enrichment_casestudy}
 \end{figure}
@@ -777,13 +728,14 @@ Silhouette color indicates the number of one-to-one orthologs that species share
 
 \begin{figure}[htbp]
     \centering
-    \includegraphics[width=1.0\linewidth]{figures/fig_msigdb_native.pdf}
-    \caption{\footnotesize \textbf{Ortholog-converted gene sets closely match natively curated mouse gene sets (MSigDB).}
-    Human Reactome pathways ($n$ = 51) and GO:BP terms ($n$ = 272) were converted to mouse using each backend/strategy and compared to the corresponding natively curated mouse gene sets from MSigDB.
-    \textbf{a}, F1 scores. \texttt{gprofiler} achieves the highest F1 across both collections.
-    \textbf{b}, Jaccard similarity distributions.
-    \textbf{c}, Cumulative accuracy curves with 95\% bootstrap CIs (500 resamples). Separation is most pronounced at higher Jaccard thresholds.
-    Solid outlines/lines = \texttt{drop\_both\_species}; dashed = \texttt{keep\_both\_species}.
+    \includegraphics[width=0.94\linewidth]{figures/fig_msigdb_native.pdf}
+    \caption{\footnotesize \textbf{Comparison of converted human gene sets with mouse gene sets.}
+    Human gene sets were converted to mouse using each backend and strategy, and compared to the mouse gene set of the same name. Columns show GO:BP terms and Reactome pathways from MSigDB, and GO:BP terms restricted to annotations with experimental evidence.
+    \textbf{a}, F1 scores.
+    \textbf{b}, Distribution of Jaccard similarity.
+    \textbf{c}, Fraction of gene sets above each Jaccard threshold, with 95\% bootstrap confidence intervals.
+    Solid outlines and lines, \texttt{drop\_both\_species}; dashed, \texttt{keep\_both\_species}.
+    The MSigDB mouse gene sets partly derive from homology and are therefore not an independent reference.
     }
     \label{fig:msigdb_native}
 \end{figure}
@@ -793,13 +745,12 @@ Silhouette color indicates the number of one-to-one orthologs that species share
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=1.0\linewidth]{figures/fig_roundtrip.pdf}
-    \caption{\footnotesize \textbf{Biological signal is preserved after human--mouse--human round-trip ortholog conversion.}
-    42 human disease expression datasets from \texttt{GSEABenchmarkeR} were subjected to round-trip conversion (human $\to$ mouse $\to$ human) using each backend/strategy.
-    \textbf{a}, Significance ($-\log_{10}(p)$) of the top KEGG term per dataset.
-    \textbf{b}, Gene retention (\% of input genes surviving the round trip).
-    \textbf{c}, Recovery of curated ground-truth disease KEGG pathways across top $K$ terms.
-    Solid outlines/lines = \texttt{drop\_both\_species}; dashed = \texttt{keep\_both\_species}.
-    This benchmark tests information preservation through double conversion, complementing the one-way MSigDB native benchmark.
+    \caption{\footnotesize \textbf{Effect of human--mouse--human round-trip conversion on enrichment results.}
+    The top 500 genes of 42 human disease expression datasets from \texttt{GSEABenchmarkeR} were converted to mouse and back to human using each backend and strategy.
+    \textbf{a}, Significance of the top KEGG pathway per dataset. The dotted line shows the median without conversion. Higher values are not necessarily better, because \texttt{keep\_both\_species} adds paralogs.
+    \textbf{b}, Percentage of input genes recovered after the round trip.
+    \textbf{c}, Percentage of datasets for which the matching disease pathway was among the top $K$ pathways ($n$ = 38 datasets with a matching KEGG pathway).
+    dbs, \texttt{drop\_both\_species}; kbs, \texttt{keep\_both\_species}.
     }
     \label{fig:gsea_roundtrip}
 \end{figure}
@@ -810,13 +761,12 @@ Silhouette color indicates the number of one-to-one orthologs that species share
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=1.0\linewidth]{figures/fig_pathway_recovery.pdf}
-    \caption{\footnotesize \textbf{Pathway-level recovery is robust across all backends.}
-    For 196 shared Reactome pathways, genes were converted across species and ranked against all target-species pathways by Jaccard overlap.
-    \textbf{a}, Mouse-to-human top-$K$ recovery: 87--89\% of pathways are correctly identified as the top hit.
-    \textbf{b}, Human-to-mouse: 100\% top-1 recovery for all methods.
-    \textbf{c}, Distribution of correct pathway rank (log scale).
-    Despite gene-level differences between backends, all methods reliably recover the correct pathway, indicating that the core biological signal is robust to method choice at the pathway level.
-    Solid = \texttt{drop\_both\_species}; dashed = \texttt{keep\_both\_species}.
+    \caption{\footnotesize \textbf{Recovery of Reactome pathways between human and mouse.}
+    For 1,291 shared Reactome pathways, gene sets were converted between species and ranked against all Reactome pathways of the target species by Jaccard similarity.
+    \textbf{a}, \textbf{b}, Percentage of pathways for which the correct pathway was among the top $K$, from mouse to human (\textbf{a}) and human to mouse (\textbf{b}). The y axes start at 85\%.
+    \textbf{c}, Rank of the correct pathway (log scale).
+    Solid lines and outlines, \texttt{drop\_both\_species}; dashed, \texttt{keep\_both\_species}.
+    Reactome infers its mouse pathways from human, so this is not an independent test.
     }
     \label{fig:pathway_recovery}
 \end{figure}
@@ -826,13 +776,10 @@ Silhouette color indicates the number of one-to-one orthologs that species share
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=1.0\linewidth]{figures/fig_go_species_grid.pdf}
-    \caption{\footnotesize \textbf{Species $\times$ species GO pathway recovery grid.}
-    For all 56 directed species pairs, GO gene sets were converted from source to target species and ranked against the target's own independently curated GO annotations.
-    Each cell shows top-$K$ recovery curves per method (colour) and GO ontology (line type: solid = BP, dashed = MF, dotted = CC).
-    Diagonal cells (same species) are empty.
-    Recovery decreases with evolutionary distance: close mammals achieve $>$95\% top-1, while distant pairs (e.g.\ fly--worm) drop to $\sim$25--40\%.
-    \texttt{babelgene} data is only available for pairs involving human.
-    Grey cells indicate pairs not yet computed.
+    \caption{\footnotesize \textbf{GO term recovery for all pairs of 8 species.}
+    GO gene sets were converted from the source species (rows) to the target species (columns) and ranked against the GO annotations of the target species.
+    Each cell shows the percentage of terms for which the correct term was among the top $K$, per backend (colour) and ontology (solid, BP; dashed, MF; dotted, CC).
+    \texttt{babelgene} only supports pairs involving human. Grey cells are pairs of the same species.
     }
     \label{fig:go_species_grid}
 \end{figure}
@@ -842,11 +789,9 @@ Silhouette color indicates the number of one-to-one orthologs that species share
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=1.0\linewidth]{figures/fig_go_species_grid_bar.pdf}
-    \caption{\footnotesize \textbf{Top-1 GO term recovery summary across all species pairs.}
-    Companion to Fig.~\ref{fig:go_species_grid}, showing the percentage of GO terms for which the correct term ranked \#1 after cross-species conversion.
-    Bars are coloured by GO ontology (blue = BP, coral = MF, green = CC).
-    Values are averaged across methods.
-    MF and CC terms tend to show higher recovery than BP for distant species, consistent with stronger conservation of molecular function and subcellular localization than biological process.
+    \caption{\footnotesize \textbf{Top-1 GO term recovery for all pairs of 8 species.}
+    Percentage of GO terms for which the correct term ranked first in the analysis shown in Fig.~\ref{fig:go_species_grid}.
+    Bars are coloured by backend and outlined by ontology (solid, BP; dashed, MF; dotted, CC). Numbers above the bars are the mean of the three ontologies.
     }
     \label{fig:go_species_grid_bar}
 \end{figure}
@@ -856,44 +801,48 @@ Silhouette color indicates the number of one-to-one orthologs that species share
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=1.0\linewidth]{figures/fig_go_multispecies.pdf}
-    \caption{\footnotesize \textbf{GO:BP pathway recovery across 7 species spanning the evolutionary tree.}
-    Human GO:BP gene sets were converted to each species using each backend, then ranked against the species' own independently curated GO:BP annotations (from Bioconductor \texttt{org.*.eg.db} packages).
-    \textbf{a}, Top-$K$ recovery curves per species, faceted by GO ontology (BP, MF, CC). Recovery decreases with evolutionary distance: primates achieve 95--100\% top-1, rodents 93--98\%, zebrafish 63--90\%, and invertebrates 37--77\%.
-    \textbf{b}, Top-5 recovery rates per species. CC and MF terms show higher recovery than BP for distant species, likely reflecting stronger conservation of molecular function and subcellular localization than biological process.
-    All three backends achieve comparable performance across ontologies.
-    These data, combined with the within-species nomenclature baseline and all 56 directed species-pair comparisons, are summarised in the evolutionary divergence panel of Fig.~1 (bottom right).
+    \caption{\footnotesize \textbf{Recovery of human GO terms in 7 species.}
+    Human GO gene sets were converted to each species using each backend, then ranked against the GO annotations of that species (Bioconductor \texttt{org.*.eg.db} packages).
+    \textbf{a}, Percentage of terms for which the correct term was among the top $K$, per species and ontology (BP, MF, CC).
+    \textbf{b}, Top-1 recovery.
     }
     \label{fig:go_multispecies}
 \end{figure}
 
 \newpage
 
-%% --- ADDED: standalone divergence plot (moved from main Fig 1f) ---
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=1.0\linewidth]{figures/fig_divergence.pdf}
-    \caption{\footnotesize \textbf{Top-1 GO pathway recovery vs.\ evolutionary divergence time.}
-    For each of 56 directed species pairs across 8 species, independently curated GO gene sets (BP, MF, CC; from Bioconductor \texttt{org.*.eg.db} packages) were converted via each backend, then ranked against all target-species GO terms by Jaccard similarity. The 0~MYA point reflects within-species nomenclature conversion loss (ENSEMBL, UniProt, RefSeq $\to$ HGNC via \texttt{g:Convert}). Across 358,000+ comparisons and 3 GO ontologies, recovery decreases monotonically from $\sim$100\% within-species to $\sim$40\% for insects--worms (700~MYA), with all three backends performing comparably. Point size indicates GO terms tested (thousands); ribbons show 95\% bootstrap CIs resampled across species pairs.
+    \caption{\footnotesize \textbf{Top-1 GO term recovery and evolutionary divergence time.}
+    Points show the mean over species pairs, and ribbons the 95\% bootstrap confidence intervals over species pairs. BP, MF and CC terms are pooled.
+    \textbf{a}, All 56 directed pairs of 8 species with the two backends that support them.
+    \textbf{b}, The 14 pairs involving human, which all three backends support.
+    \textbf{c}, The same analysis with experimentally supported annotations only. Chimpanzee and macaque are not included because they have no such annotations.
+    The point at 0 million years (MYA) shows identifier conversion within human (Supplementary Table~\ref{tab:within_species}).
+    Divergence times are rounded.
     }
     \label{fig:divergence}
 \end{figure}
-%% --- END ADDED ---
 
 \newpage
 
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=1.0\linewidth]{figures/fig_method_summary.pdf}
-    %% --- UPDATED: note that radar chart also appears in main Fig 1f ---
-    \caption{\footnotesize \textbf{Summary of backend performance across all benchmarks} (radar chart also shown in Fig.~1f of the main text).
-    \textbf{a}, Radar chart showing each method's normalised score (0.2--1.0, higher = better) across eight benchmark metrics, including the new GO pathway recovery (top-1 \% across 56 species pairs) and Reactome pathway recovery (top-1 \% across 196 shared pathways) benchmarks.
-    \texttt{gprofiler} (orange) excels in mapping accuracy (MSigDB native F1) and Reactome pathway recovery, \texttt{homologene} (dark blue) in cross-validation reliability and enrichment signal strength, and \texttt{babelgene} (sky blue) in coverage and GO recovery across species.
-    \textbf{b}, Summary heatmap with raw values and per-metric rank (\#1 = best).
-    No single backend dominates all metrics, motivating \texttt{orthogene}'s multi-method consensus approach.
-    Notably, \texttt{babelgene} ranks \#1 on cross-species GO recovery despite ranking last on MSigDB native accuracy, reflecting the distinction between within-species gene set fidelity and cross-species pathway identity preservation.
+    \caption{\footnotesize \textbf{Summary of backend performance across benchmarks.}
+    \textbf{a}, The radar chart shown in Fig.~1f of the main text.
+    \textbf{b}, The same values as a heatmap.
+    All values use \texttt{drop\_both\_species} and identical inputs for all backends.
+    \textit{Gene set match}: mean F1 score ($\times$100) against MSigDB mouse gene sets.
+    \textit{GO recovery}: top-1 recovery over the 14 species pairs involving human.
+    \textit{Pathway recovery}: top-1 recovery of Reactome pathways, both directions.
+    \textit{Genes retained}: input genes recovered after human--mouse--human conversion.
+    \textit{Enrichment agreement}: Spearman correlation ($\times$100) of KEGG results with and without conversion.
+    \textit{Cross-validation}: gene pairs returned by another backend, among genes that another backend also maps (6 mammals).
+    \textit{Coverage}: genes mapped to human, out of all genes listed by any backend (6 mammals).
     }
     \label{fig:method_summary}
-    %% --- END UPDATED ---
 \end{figure}
 
 \newpage
@@ -901,13 +850,29 @@ Silhouette color indicates the number of one-to-one orthologs that species share
 \begin{figure}[htbp]
     \centering
     \includegraphics[width=1.0\linewidth]{figures/fig_qfo_benchmark.pdf}
-    \caption{\footnotesize \textbf{Cross-method agreement across Quest for Orthologs reference mammalian species.}
-    For each of 6 mammalian species from the QfO reference set, all genes were mapped to human orthologs using each \texttt{orthogene} backend.
-    \textbf{a}, Pairwise Jaccard similarity between method outputs. Agreement is moderate (Jaccard 0.53--0.59), reflecting genuine differences in ortholog inference across databases.
-    \textbf{b}, Cross-validation rate: percentage of each method's mappings confirmed by at least one other backend. \texttt{homologene} has the highest confirmation rate (85\%), consistent with its more conservative mapping approach.
-    \textbf{c}, Total coverage per species and method. \texttt{babelgene} consistently returns the most mappings ($\sim$22K), followed by \texttt{gprofiler} ($\sim$20K) and \texttt{homologene} ($\sim$17K).
+    \caption{\footnotesize \textbf{Agreement between homology backends in 6 mammals.}
+    \textbf{a}, Jaccard similarity between the (input gene, human homolog) pairs returned by each two backends.
+    \textbf{b}, Percentage of the pairs of each backend that at least one other backend also returned, for all pairs (left) and for genes that another backend also maps (right).
+    \textbf{c}, Number of pairs per species for two input gene lists.
+    Points are species (\textit{n} = 6). \textit{P} values are from paired Wilcoxon signed-rank tests, for which 0.031 is the smallest possible value with six species.
+    The species are the mammals of the Quest for Orthologs reference set. No reference orthologs were used, so these panels show agreement, not accuracy.
     }
     \label{fig:qfo_benchmark}
+\end{figure}
+
+\newpage
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=1.0\linewidth]{figures/fig_biomart_comparison.pdf}
+    \caption{\footnotesize \textbf{Comparison of \texttt{orthogene} and \texttt{biomaRt} for mapping genes to human.}
+    \textbf{a}, Percentage of input genes with a human homolog in 20 species, for two input gene lists. \textit{All (consensus)} is \texttt{method="all"}, which combines the three \texttt{orthogene} backends.
+    \textbf{b}, Number of (input gene, human homolog) pairs returned by \texttt{biomaRt}, by \texttt{orthogene}, or by both, in the 12 species that \texttt{biomaRt} supports.
+    \textbf{c}, Number of databases other than Ensembl that support each pair returned by \texttt{orthogene}, for pairs that \texttt{biomaRt} did not return (top) and did return (bottom).
+    \textbf{d}, Mean F1 score of human gene sets converted to mouse, as in Fig.~\ref{fig:msigdb_native}. The x axes do not start at 0.
+    \textbf{e}, Run time for converting 21,207 mouse gene symbols to human. Points are 5 repeats, and labels show medians.
+    }
+    \label{fig:biomart_comparison}
 \end{figure}
 \clearpage
 
