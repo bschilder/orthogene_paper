@@ -1,0 +1,179 @@
+\documentclass[fleqn,10pt]{wlscirep}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{xr-hyper}
+\providecommand{\myhref}[2]{\href{#1}{#2}}
+\providecommand{\myhrefnoop}[2]{#2}
+
+\usepackage{xcolor}
+\usepackage{xurl}
+\urlstyle{same}
+\usepackage{float}
+\usepackage{jabbrv}
+\usepackage{authblk}
+\usepackage{orcidlink}
+\externaldocument{supp} 
+ 
+\newcommand{\matr}[1]{\mathbf{#1}} %needed for Methods
+\newcommand*{\tran}{^{\mkern-1.5mu\mathsf{T}}} %transpose
+\usepackage[usestackEOL]{stackengine} %needed for Tables
+\usepackage[symbol]{footmisc} %needed for footnotes
+\renewcommand{\thefootnote}{\fnsymbol{footnote}} %needed for footnotes
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+
+\providecommand{\backmatter}{}
+
+% The custom .bst emits a two-argument \Doi macro (\Doi{<doi>}{<printable text>}).
+% wlscirep.cls does not define it, so we provide a compatible definition here.
+% The second argument typically already includes punctuation and the "https://doi.org/..." form.
+\providecommand{\Doi}[2]{\myhref{https://doi.org/#1}{#2}}
+\title{orthogene: a Bioconductor package to easily map genes within and across hundreds of species}
+
+\author[1,2*]{Brian M. Schilder\,\orcidlink{0000-0001-5949-2191}}
+\author[1,2]{Alan E. Murphy\,\orcidlink{0000-0002-2487-8753}} 
+\author[1]{Nathan G. Skene\,\orcidlink{0000-0002-6807-3180}} 
+
+\affil[1]{Department of Brain Sciences, Faculty of Medicine, Imperial College London, London, UK}
+\affil[2]{UK Dementia Research Institute} 
+\affil[3]{Cold Spring Harbor Laboratory, Simons Center for Quantitative Biology, Cold Spring Harbor, NY, US} 
+
+\affil[*]{\href{mailto:brian_schilder@alumni.brown.edu}{brian\_schilder@alumni.brown.edu}}
+
+\keywords{genetics, evolution, bioinformatics, homology, bioconductor}
+
+\begin{abstract}
+\textbf{Motivation:}
+Mapping genes across identifier systems and species is a routine but critical step in bioinformatics workflows. Despite its ubiquity, gene mapping is frequently handled using bespoke, ad hoc solutions, increasing duplicated effort and introducing opportunities for error. These issues are exacerbated by the prevalence of non–one-to-one homolog relationships and inconsistent handling of gene identifiers across species and databases, which can compromise downstream analyses and reproducibility.
+
+\textbf{Results:}
+We present \texttt{orthogene}, an R/Bioconductor package that simplifies gene mapping within and across hundreds of species. \texttt{orthogene} provides a unified, workflow-oriented framework that integrates automated species and identifier standardization, homolog inference across multiple databases, flexible handling of ambiguous homolog relationships, and transformation of gene lists, tables, and high-dimensional matrices into analysis-ready formats. By abstracting common sources of technical complexity while retaining user control, \texttt{orthogene} enables transparent, reproducible, and scalable gene mapping across a wide range of biological contexts.
+
+\textbf{Availability:}
+\url{https://bioconductor.org/packages/orthogene}
+
+\textbf{Contact:}
+\href{mailto:brian_schilder@alumni.brown.edu}{brian\_schilder@alumni.brown.edu}
+\end{abstract}
+
+\begin{document}
+
+\flushbottom
+\maketitle
+
+
+% ============================================================
+\section{Introduction}
+% ============================================================
+
+Mapping genes from one ID system to another, whether within or across across species, is a near-ubiquitous task in bioinformatics. Despite this, many researchers find themselves independently reinventing their own approaches to accomplish this objective, leading to massively duplicated efforts. Furthermore, given how far upstream gene mapping is to many bioinformatics pipelines, suboptimal solutions (e.g. incorrect mappings or genes being dropped entirely) can greatly impact downstream analyses and conclusions  \cite{stamboulian_ortholog_2020}. Complicating this matter further is the fact that many gene mappings are inherently not one to one,  such as when there are multiple homologs of the same gene in one species but only one version in another species \cite{koonin_orthologs_2005}. Arbitrary and insufficiently documented choices in how to handle these situations, such as simply taking the first match, can inadvertently contribute to the scientific reproducibility crisis \cite{ziemann_five_2023, baker_1500_2016}.
+
+Here we introduce \texttt{orthogene}, a Bioconductor R package that drastically simplifies intra- and inter-species gene mapping. By integrating a comprehensive suite of gene mapping databases alongside fully automated strategies to handle homology mapping and filtering,  \texttt{orthogene} abstracts away some of the common and tedious tasks in bioinformatics while still providing users with extensive control if needed. Presently, it is able to map genes within and across 760 different organisms spanning the tree of life. This obviates the need for researchers to independently develop  unique solutions to map between each ID coordinate system  (Ensembl transcripts vs. Ensembl genes vs. HGNC gene symbols vs. Entrez vs. UniProt, and all combinations thereof) or between each pair of species (mouse to human, human to mouse, mouse to nematode, fly to zebrafish, etc.). Instead,  \texttt{orthogene} offers a unified programmatic solution to address this wide range of scenarios.  Furthermore, it employs different routines to automatically infer, ingest, and process a wide variety of data input formats (various classes of lists, tables, matrices) and provides output data in whichever format best meets the user's needs.
+
+Through automation, robust and flexible handling of homolog ambiguity, and immediate usability, we believe that \texttt{orthogene} will serve as a tool to accelerate research across the life sciences.
+
+%% --- Figure 1 placed after Introduction to appear on page 2 ---
+\begin{figure}[H]
+\centering
+\includegraphics[width=1\linewidth]{figures/workflow.pdf}\\[6pt]
+\includegraphics[width=1\linewidth]{figures/fig1_benchmark_panel.pdf}
+\caption{\label{fig:workflow} \footnotesize
+\textbf{Overview and benchmarking of the \texttt{orthogene} workflow.}
+\textbf{Top (a--d):} The homolog mapping pipeline. \textbf{(a)} Input standardization. \textbf{(b)} Species/gene harmonization. \textbf{(c)} Cross-species mapping via multiple backends. \textbf{(d)} Output formats.
+\textbf{(e)} Venn diagram of mouse $\to$ human 1:1 ortholog mappings across all three backends, with per-method totals. Despite producing the most mappings (16,482), \texttt{homologene} shares a large core of 12,945 genes with all methods.
+\textbf{(f)} Radar chart summarizing backend performance across 8 benchmark metrics (normalized 0.2--1.0, higher = better). \texttt{gprofiler} (orange) achieves the highest mapping accuracy; \texttt{homologene} (dark blue) excels in cross-validation and signal preservation; \texttt{babelgene} (light blue) provides the broadest coverage and highest cross-species GO recovery. No single backend dominates all metrics. 
+}
+\end{figure}
+
+\section{Methods}
+
+\subsection{Implementation and installation}
+
+\texttt{orthogene} is implemented in R \cite{r} and distributed via Bioconductor \cite{huber_orchestrating_2015}. Docker/Singularity containers are also available \cite{merkel_docker_2014, kurtzer_singularity_2017}. Continuous integration via \texttt{rworkflows} \cite{schilder_rworkflows_2024} and Bioconductor ensures cross-platform testing (Linux, Mac, Windows) with $>$84\% code coverage. Source code is available under GPL-3 (see \textbf{\nameref{sec:code-avail}}, \textbf{\nameref{sec:links}}). 
+
+\subsection{Input standardization}
+
+Designed to be flexible and highly automated, \texttt{orthogene}'s primary high-level function \texttt{convert\_orthologs()} can take a variety of input data classes (\texttt{list} \cite{r}, \texttt{vector} \cite{r}, \texttt{data.frame} \cite{r}, \texttt{data.table} \cite{datatable}, \texttt{tibble}\cite{tibble},  \texttt{matrix} \cite{matrix}, \texttt{sparseMatrix} \cite{matrix}, or \texttt{DelayedArray} \cite{delayedarray}) and infers how to appropriately process the data, unless otherwise specified by the user (Fig.~\ref{fig:workflow}a).
+First, it maps the user-provided species name onto a standardized nomenclature, e.g. "human" to "Homo sapiens" (Fig.~\ref{fig:workflow}b, \textit{top}). If the species is unknown, as can sometimes happen when data is poorly documented, \texttt{infer\_species()} identifies the most likely species by computing the percent of matching gene IDs against a variety of reference organisms (see vignette demonstrating the reliability of this method in \textbf{\nameref{sec:links}}). Optionally, the genes can also be mapped onto a standardized gene nomenclature (Fig.~\ref{fig:workflow}b, \textit{bottom}) by leveraging the \texttt{g:Profiler} Application Programming Interface (API) \cite{raudvere_gprofiler_2019, kolberg_gprofiler2_2020} which in turn queries a variety of databases like NCBI (National Center for Biotechnology Information) \cite{oleary_exploring_2024} and Ensembl \cite{yates_ensembl_2022}. 
+
+\subsection{Cross-species mapping}
+
+Next, homologous genes are mapped across species (Fig.~\ref{fig:workflow}c, \textit{top}) using one of several backend options (\texttt{gprofiler2} \cite{kolberg_gprofiler2_2020}, \texttt{homologene} \cite{homologene}, \texttt{babelgene} \cite{babelgene}). \texttt{orthogene} supports multiple homology inference backends to accommodate different analytical requirements, including both remote, broad-coverage services (\texttt{gprofiler2}) and fast local resources (\texttt{homologene}, \texttt{babelgene}). In addition to performance differences, use of local resources enables \texttt{orthogene} to operate in compute environments where stable internet access is limited due to technical or security constraints. A detailed comparison of backend strengths and limitations is provided in Table~\ref{tab:backends}.
+
+A key feature distinguishing \texttt{orthogene} from other inter-species mapping tools is its support for multiple strategies (Table~\ref{tab:strategies}) to handle both orthologous (one-to-one) and paralogous (many-to-one, one-to-many, or many-to-many) relationships (Fig.~\ref{fig:workflow}c, \textit{bottom}). Strategies can be easily switched using the \texttt{non121\_strategy} argument. Most existing R packages focus solely on returning unfiltered mappings. A partial exception is \texttt{babelgene}, which by default selects a single homolog per input based on an evidence-ranking heuristic (also implemented in \texttt{orthogene} as the "\textit{keep\_popular}" strategy).
+
+By default, \texttt{orthogene} applies the "\textit{drop\_both\_species}" strategy, which removes genes with multiple cross-species mappings, retaining only one-to-one orthologs as is common practice in bioinformatics. This approach is often justified by the assumption that non–one-to-one orthologs are more likely to have functionally diverged \cite{altenhoff_phylogenetic_2009, koonin_orthologs_2005}, although competing evidence exists \cite{nehrt_testing_2011, stamboulian_ortholog_2020, studer_how_2009}. Importantly, \texttt{orthogene} enables this simple default while allowing users to systematically apply alternative strategies when appropriate. To facilitate rapid quality assessment, \texttt{orthogene} automatically generates reports summarizing the inferred species, number of unique input genes, conversion rates, and genes dropped at each filtering step. These reports allow users to quickly compare mapping strategies and quantify their effects on gene retention prior to downstream analyses.
+
+\subsection{Output transformation}
+
+Results can be returned as a mapping table (Fig.~\ref{fig:workflow}d, \textit{top}), a dictionary of input:output pairs, or a transformed matrix with orthologs as row/column names. When multiple genes from the input species map onto a single gene in the output species, users can specify an aggregation function (mean, median, min, max) to resolve the matrix values. The same mechanism supports within-species ID aggregation (e.g. Ensembl transcripts to gene symbols in single-cell expression matrices). These operations are optimized for large datasets via chunking \cite{delayedarray}. 
+
+\subsection{Additional utilities}
+
+\texttt{orthogene} provides several additional functions:
+\texttt{all\_species()} and \texttt{all\_genes()} list available species and genes per backend;
+\texttt{create\_background()} generates species-aware gene backgrounds for enrichment tests;
+\texttt{plot\_orthotree()} produces annotated phylogenetic trees showing ortholog counts per species (Fig.~\ref{fig:orthotree}).
+Since release, \texttt{orthogene} has been installed 26,435 times by 17,035 unique IPs, ranking in the top 13\% of Bioconductor packages (Fig.~\ref{fig:downloads}), and is used as a dependency by packages including \texttt{BulkSignalR} \cite{villemin_inferring_2023} and \texttt{sparrow} \cite{sparrow}.
+
+\section{Benchmarks}
+
+%% --- UPDATED: condensed benchmarks with radar chart focus and practical recommendations ---
+We benchmarked all three backends across 20 model organisms for coverage and runtime (Fig.~\ref{fig:bench_barplot}). \texttt{gprofiler} retrieved the most genes for vertebrates but was slower (3.7~s vs.\ 0.018~s for \texttt{homologene}); all methods performed comparably for vertebrate ortholog conversion.
+
+To assess biological validity, we measured top-1 GO pathway recovery across 8 species spanning $\sim$700~million years of evolution (Supplementary Fig.~\ref{fig:divergence}). Across 358,745 comparisons on 56 directed species pairs, recovery decreased monotonically with evolutionary distance---from $\sim$100\% within-species to $\sim$40\% at 700~MYA---with all backends performing comparably at each distance. We further validated mappings against natively curated MSigDB mouse gene sets, round-trip enrichment on 42 disease datasets, and cross-method consensus across QfO reference species (Supplementary Material).
+
+Integrating results across all benchmarks reveals that no single backend dominates (Fig.~\ref{fig:workflow}f). \texttt{gprofiler} achieves the highest mapping accuracy against independently curated gene sets (F1: 0.93 Reactome, 0.85 GO:BP). \texttt{homologene} is the most conservative backend, with the highest cross-validation rate (85\% of mappings confirmed by another method) and strongest enrichment signal after round-trip conversion. \texttt{babelgene} provides the broadest coverage ($\sim$22K mappings) and highest cross-species GO recovery, but at the cost of lower precision.
+
+Based on these findings, we offer the following practical recommendations:
+\begin{itemize}
+    \item \textbf{Default:} \texttt{method="gprofiler"} (best accuracy).
+    \item \textbf{Speed/offline:} \texttt{method="homologene"} (fastest, most conservative, highest cross-validation).
+    \item \textbf{Maximum coverage:} \texttt{method="babelgene"} (most mappings, but lower precision).
+    \item \textbf{High confidence:} \texttt{method="all"} for multi-method consensus.
+\end{itemize}
+Notably, non-1:1 strategy choice (\texttt{drop\_both\_species} vs.\ \texttt{keep\_both\_species}) has a consistently smaller effect than backend choice ($\rho >$0.98 within method vs.\ $\rho \sim$0.95 across methods), so users should focus primarily on backend selection. Full benchmark methods and results are provided in the Supplementary Material.
+%% --- END UPDATED ---
+
+\section{Discussion}
+
+Homologous gene relationships are foundational to comparative and translational genomics, yet homolog mapping is frequently treated as a preprocessing step rather than a core analytical operation. Several high-quality resources exist \cite{yates_ensembl_2022, oleary_exploring_2024, raudvere_gprofiler_2019, homologene, kolberg_gprofiler2_2020}, but practical use requires additional steps---species standardization, identifier harmonization, homolog disambiguation, and matrix integration---that are often handled through bespoke scripts, reducing reproducibility.
+\texttt{orthogene} addresses these challenges through a unified workflow that automates standardization, supports multiple backends, and provides configurable strategies for complex homolog relationships. Direct transformation of high-dimensional matrices using explicit homolog tables reduces ad hoc manipulation errors, while aggregation strategies enable principled handling of non-1:1 relationships.
+
+A central finding of our extended benchmarking is that no single backend dominates across all evaluation criteria (Fig.~\ref{fig:method_summary}). \texttt{gprofiler} achieves the highest mapping accuracy against independently curated gene sets, \texttt{homologene} provides the most conservative and cross-validated mappings, and \texttt{babelgene} offers the broadest coverage. This complementarity directly motivates the multi-method consensus approach introduced here, which leverages agreement across backends to identify high-confidence ortholog assignments.
+
+Beyond mapping itself, \texttt{orthogene} addresses downstream statistical considerations that are frequently overlooked in cross-species analyses. In particular, construction of background gene universes that are consistent with species, homolog inference backend, and mapping strategy reduces bias in enrichment and overrepresentation tests. We make extensive use of this in our other software packages such as \texttt{EWCE} \cite{skene_identification_2016}, \texttt{MAGMA.Celltyping} \cite{skene_genetic_2018} and  \texttt{MSTExplorer} \cite{schilder_cell_2025}.
+
+%% --- UPDATED: condensed biomaRt comparison ---
+Compared to \texttt{biomaRt}, \texttt{orthogene} integrates multiple independent orthology databases, built-in non-1:1 strategies, and multi-method consensus, while its local backends complete genome-wide conversions in $<$0.3~s without network dependency (Table~\ref{tab:biomart_comparison}).
+%% --- END UPDATED ---
+
+Rather than replacing existing homolog databases, \texttt{orthogene} provides a consistent interface that renders their outputs directly usable within analytical workflows, positioning it as a practical framework for reproducible cross-species genomics in R.
+
+\bibliography{bibliography}
+
+\section{Availability}\label{sec:code-avail}
+
+\texttt{orthogene} is available on Bioconductor (\url{https://bioconductor.org/packages/orthogene}), GitHub (\url{https://github.com/neurogenomics/orthogene}), and as a Docker/Singularity container.
+Documentation, vignettes, and code coverage ($>$84\%) are at \url{https://neurogenomics.github.io/orthogene/}.
+Supporting data: \url{https://github.com/neurogenomics/orthogene/releases}.
+Download statistics: \url{https://bioconductor.org/packages/stats/bioc/orthogene/}.\label{sec:links}\label{sec:data-avail}
+
+\backmatter
+
+\section{Acknowledgments}\label{ack}
+
+Funded by a UK DRI Future Leaders Fellowship [MR/T04327X/1]. We thank the developers of \texttt{gprofiler2}, \texttt{babelgene}, and \texttt{homologene}.
+ 
+\section{Author Contributions}
+
+BMS conceived of, designed, coded and wrote the manuscript for \texttt{orthogene}, with contributions from AEM. 
+\texttt{orthogene}'s predecessor, \texttt{One2One} \cite{one2one},  was developed by NGS, AEM and BMS.
+
+\section{Competing Interests}
+
+The authors have no competing interests to declare.
+
+\end{document}
