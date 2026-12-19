@@ -107,7 +107,11 @@ FUNCTION {init.state.consts}
 %% Prefer 'journaltitle' (biblatex-like) if present; otherwise fall back to 'journal'.
 FUNCTION {get.journal}
 { journaltitle empty$
-    { journal }
+    { journal empty$
+        { publisher }   % preprints: Zotero exports the server as publisher
+        { journal }
+      if$
+    }
     { journaltitle }
   if$
 }
@@ -672,16 +676,17 @@ FUNCTION {link.tag.open}
 {
   doi empty$
     { url empty$
-        { noop.command }
-        { href.command }
+        { noop.command "" }
+        { href.command url }
       if$
     }
-    { doi.command.href }
+    { doi.command.href doi }
   if$
-  "{"
-  swap$ *
-  "} {"
-  *
+  "{" swap$ * "}{" * *
+}
+FUNCTION {link.tag.shut}
+{
+  "}"
 }
 FUNCTION {link.open}
 {
@@ -1039,8 +1044,7 @@ FUNCTION {format.vol.num.pages}
     { "volume" bibinfo.check }
   if$
   bolden
-  ", " *   % Nature: volume in bold, followed by comma
-  format.journaltitle.pages
+  format.journal.pages
 }
 
 FUNCTION {format.chapter.pages}
@@ -1280,9 +1284,6 @@ FUNCTION {article}
   new.block
   crossref missing$
     {
-      %% Link wrapper: prefers DOI; falls back to URL.
-      link.open
-      output
       %% Journal
       format.journal "journal" output.check
       add.blank
@@ -1291,8 +1292,9 @@ FUNCTION {article}
         { "" }
         { volume "volume" bibinfo.check bolden }
       if$
-      %% Pages / e-locator
-      format.journaltitle.pages
+      %% Pages
+      format.journal.pages
+      output
       %% Year (Nature: in parentheses)
       format.date "year" output.check
       %% DOI (single, clickable; do not duplicate DOI/URL)
@@ -1300,7 +1302,6 @@ FUNCTION {article}
         { skip$ }
         { new.block "\url{https://doi.org/" doi * "}" * output }
       if$
-      link.shut
     }
     { format.article.crossref output.nonnull
       format.pages output
@@ -1685,6 +1686,8 @@ FUNCTION {begin.bib}
   "\providecommand{\JournalTitle}[1]{#1}" write$ newline$
   "\providecommand{\bibinfo}[2]{#2}" write$ newline$
   "\providecommand{\eprint}[2][]{\url{#2}}" write$ newline$
+  "\providecommand{\urlprefix}{}"
+  write$ newline$
 }
 EXECUTE {begin.bib}
 EXECUTE {init.state.consts}
