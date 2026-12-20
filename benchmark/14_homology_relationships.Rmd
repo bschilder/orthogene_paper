@@ -11,7 +11,7 @@ How do the 8 benchmarks of Fig. 1f change when homologs that are not 1:1 are
 kept? Relationships are named from the input gene to its homologs: in a 1:many
 relationship, one input gene has several homologs.
 
-**Part 1: what to keep.** Every benchmark is repeated with the four filters of
+**Part 1: what to keep.** Every benchmark is repeated with the four non-1:1 strategies of
 `convert_orthologs()`:
 
 | Kept | `non121_strategy` | Rule |
@@ -30,7 +30,7 @@ both sides. For each type: share of the mapped human genes, share of the pairs t
 another backend also returns, and share of the converted genes that are in the
 mouse gene set of the same name.
 
-Inputs, filters and scores are those of 04-08. The chunk `summary` stops if the
+Inputs, strategies and scores are those of 04-08. The chunk `summary` stops if the
 results differ from `backend_summary.csv` (Fig. 1f). There, the first six measures
 use 1:1 homologs only, and cross-validation and coverage use all homologs.
 
@@ -268,7 +268,7 @@ rm(go); invisible(gc())
 ## Round trip: genes retained and enrichment agreement
 
 The KEGG results without conversion, with 1:1 homologs and with all homologs come
-from 05. Only the other two filters are queried here.
+from 05. Only the other two strategies are queried here.
 
 ```{r run_roundtrip, eval=FALSE}
 ## The 500 genes per disease dataset of 05

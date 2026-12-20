@@ -76,7 +76,7 @@ results (see the [release notes](https://github.com/neurogenomics/orthogene/blob
 | `bench_biomart_*.csv.gz` | 10 | Coverage, overlap, supporting databases, gene set match, run time and query log |
 | `bench_conflict_*` | 13 | Input gene lists, genes with conflicting homologs, agreement of enriched terms, and the effect of removing genes |
 | `backend_summary.csv` | 09 | The 8 measures in Fig. 1f |
-| `bench_relationships.csv` | 14 | The 8 measures with each non-1:1 filter, and scores for each type of relationship alone |
+| `bench_relationships.csv` | 14 | The 8 measures with each non-1:1 strategy, and scores for each type of relationship alone |
 | `silhouettes/` | - | Species silhouettes used in the figures of 07 |
 
 ## Running

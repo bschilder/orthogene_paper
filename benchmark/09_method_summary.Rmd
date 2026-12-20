@@ -14,7 +14,7 @@ saved data files. It is the only source of the radar chart (Fig. 1f,
 All metrics are percentages (0-100, higher is better), and all backends get the
 same inputs. The first six use 1:1 homologs only (`drop_both_species`, the
 default); cross-validation and coverage use all homologs, as in 08. See 14 for all
-four filters:
+four strategies:
 
 | metric | definition | source |
 |---|---|---|

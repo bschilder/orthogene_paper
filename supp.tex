@@ -88,7 +88,7 @@
 \section{Supplementary Methods}
 
 All analyses used \texttt{orthogene} 1.21.1 in R 4.5.1, with \texttt{gprofiler2} 0.2.4 (g:Profiler version \texttt{e114\_eg62\_p19\_9dc92ac8}, Ensembl 114), \texttt{babelgene} 22.9, \texttt{homologene} 1.4.68.19.3.27, MSigDB 2026.1 and Bioconductor \texttt{org.*.eg.db} 3.22.0.
-All backends received identical input genes, except in the coverage benchmark, where each backend converted its own gene list.
+All backends received identical input genes, except in the coverage and run time benchmark, where each backend converted its own gene list.
 Unmapped genes, gene sets and datasets were counted as failures and never dropped.
 Code and results for every benchmark are in the \texttt{benchmark} folder of \url{https://github.com/bschilder/orthogene_paper}.
 
@@ -149,7 +149,7 @@ with two non-1:1 strategies (\texttt{drop\_both\_species},
 combinations.
 
 For each combination, Gene Ontology Biological Process (GO:BP) enrichment
-was performed using \texttt{gprofiler2::gost()} with FDR correction, keeping
+was performed using \texttt{gprofiler2::}\allowbreak\texttt{gost()} with FDR correction, keeping
 significant and non-significant terms.
 We assessed the number and overlap of significant terms, and the Spearman correlation of enrichment precision (the share of query genes annotated to a term) across terms that were significant in at least one combination.
 
@@ -158,7 +158,7 @@ We assessed the number and overlap of significant terms, and the Spearman correl
 We compared converted human gene sets with the mouse collections of MSigDB \cite{liberzon_molecular_2015}.
 All gene sets present in both the human and mouse collections were used
 (1,291 Reactome pathways and 7,138 GO:BP terms).
-Each human gene set was converted to mouse with each backend and strategy, and compared to the mouse gene set of the same name using precision, recall, F1 score, and Jaccard similarity.
+Each human gene set was converted to mouse with each backend, keeping either 1:1 homologs only (\texttt{drop\_both\_species}) or all homologs (\texttt{keep\_both\_species}), and compared to the mouse gene set of the same name using precision, recall, F1 score, and Jaccard similarity.
 
 These mouse gene sets are not independent of homology. Reactome \cite{milacic_reactome_2024} infers its mouse pathways from human pathways using PANTHER homology, and many mouse GO annotations are transferred from other species or assigned electronically.
 We therefore repeated the GO:BP comparison using only annotations with experimental evidence codes (\texttt{org.Hs.eg.db}, \texttt{org.Mm.eg.db}; 4,490 terms).
@@ -174,7 +174,7 @@ disease and control groups and converted to HGNC symbols with
 \texttt{gprofiler2::gconvert()}, and the first 500 unique genes were kept.
 
 Genes were converted from human to mouse and back
-to human (round trip) using each backend/strategy combination plus the
+to human (round trip) with each backend, keeping either 1:1 homologs only (\texttt{drop\_both\_species}) or all homologs (\texttt{keep\_both\_species}), and with the
 multi-method consensus.
 KEGG enrichment was performed with
 \texttt{gprofiler2::gost()} on the round-trip genes and on the original genes without conversion.
@@ -224,7 +224,7 @@ Entrez IDs require the argument \texttt{numeric\_ns="ENTREZGENE\_ACC"}.
 To assess whether homolog mapping preserves pathway identity across
 species, we used the 1,291 Reactome pathways shared between the human and mouse collections of MSigDB.
 For each pathway, we converted the gene set to the other
-species using each backend/strategy, then ranked all Reactome pathways of the
+species with each backend, keeping either 1:1 homologs only (\texttt{drop\_both\_species}) or all homologs (\texttt{keep\_both\_species}), then ranked all Reactome pathways of the
 target species by Jaccard similarity to the converted gene set.
 Both directions were tested.
 
@@ -236,16 +236,23 @@ that all three backends support
 (\textit{P.~troglodytes}, \textit{M.~mulatta}, \textit{B.~taurus},
 \textit{C.~l.~familiaris}, \textit{M.~musculus}, \textit{R.~norvegicus}).
 Only the choice of species comes from QfO. This analysis measures agreement between backends, not accuracy.
+Gene pairs were taken from \texttt{map\_orthologs()}, before any non-1:1 strategy was applied.
 We computed the pairwise Jaccard similarity between backends, the
 percentage of each backend's gene pairs that at
-least one other backend also returned, and the number of mappings.
+least one other backend also returned (of all pairs, and of pairs whose input gene another backend maps), and the number of mappings.
 Coverage depends on the input gene list, so we used both the HomoloGene gene list and the union of the gene lists of all three backends.
 The backends are not independent sources: \texttt{babelgene} aggregates 14 databases that include Ensembl and HomoloGene.
+
+\subsection{Summary of backend performance}
+
+Fig.~1f of the main text and Supplementary Fig.~\ref{fig:method_summary} combine 8 measures from the benchmarks above, each on a scale of 0--100 (defined in the legend of Supplementary Fig.~\ref{fig:method_summary}).
+The first six use 1:1 homologs only (\texttt{drop\_both\_species}).
+Cross-validation and coverage use all homologs in the 6 mammals, with the HomoloGene gene list and the combined gene list of all backends, respectively.
 
 \subsection{One-to-many, many-to-one and many-to-many homologs}
 
 Relationships are named from the input gene: in a 1:many relationship, one input gene has several homologs.
-We repeated the 8 benchmarks of Fig.~\ref{fig:method_summary} with each of the four filters of \texttt{convert\_orthologs()}: 1:1 homologs only (\texttt{drop\_both\_species}, the default), 1:1 and many:1 (\texttt{drop\_input\_species}), 1:1 and 1:many (\texttt{drop\_output\_species}), and all homologs (\texttt{keep\_both\_species}). Inputs and scores were those described above.
+We repeated the 8 benchmarks of Fig.~\ref{fig:method_summary} with each of four non-1:1 strategies: 1:1 homologs only (\texttt{drop\_both\_species}, the default), 1:1 and many:1 (\texttt{drop\_input\_species}), 1:1 and 1:many (\texttt{drop\_output\_species}), and all homologs (\texttt{keep\_both\_species}). Inputs and scores were those described above.
 Types other than 1:1 are rare, so we also scored each type alone, using all human-to-mouse pairs of the genes in MSigDB. A group of linked genes with several genes on both sides was classed as many:many.
 For each type, we computed the share of mapped human genes, the share of pairs that another backend also returned (among genes that another backend maps), and the share of converted genes that are in the mouse gene set of the same name.
 
@@ -297,7 +304,7 @@ combinations, 1,379 (66.7\%) were found by all combinations and 160
 (7.7\%) by only one (Fig.~\ref{fig:enrichment_casestudy}a).
 All of the 25 most enriched terms were significant in every combination (Fig.~\ref{fig:enrichment_casestudy}c).
 Enrichment precision was highly correlated between combinations ($\rho$ = 0.956--0.998; Fig.~\ref{fig:enrichment_casestudy}b).
-The effect of the non-1:1 strategy depended on the backend: it was negligible for \texttt{homologene} ($\rho$ = 0.997 between strategies), small for \texttt{gprofiler} (0.989), and largest for \texttt{babelgene} (0.956), which returns more one-to-many homologs.
+The effect of the non-1:1 strategy depended on the backend: it was negligible for \texttt{homologene} ($\rho$ = 0.997 between strategies), small for \texttt{gprofiler} (0.989), and largest for \texttt{babelgene} (0.956), which returns more homologs that are not 1:1 (Fig.~\ref{fig:relationships}b).
 
 \subsection{Converted gene sets closely match MSigDB mouse gene sets}
 
@@ -305,7 +312,7 @@ With the default strategy, mean F1 scores for 1,291 Reactome pathways were 0.85 
 Two settings explain much of these differences:
 \begin{itemize}
     \item \textbf{Outdated symbols in \texttt{homologene}.} With the updated table that the \texttt{homologene} package also provides (\texttt{homologeneData2}), F1 rose from 0.829 to 0.844 for GO:BP, close to \texttt{gprofiler} (0.846), and from 0.836 to 0.843 for Reactome (\texttt{gprofiler}: 0.853).
-    \item \textbf{Weakly supported pairs in \texttt{babelgene}.} By default, \texttt{orthogene} keeps all gene pairs in \texttt{babelgene}, which are supported by at least two databases. This creates many one-to-many mappings, which \texttt{drop\_both\_species} then removes. Requiring support from at least 3 databases raised F1 from 0.795 to 0.849 (GO:BP) and from 0.791 to 0.850 (Reactome), level with \texttt{gprofiler}.
+    \item \textbf{Weakly supported pairs in \texttt{babelgene}.} By default, \texttt{orthogene} keeps all gene pairs in \texttt{babelgene}, which are supported by at least two databases. This creates many mappings that are not 1:1, which \texttt{drop\_both\_species} then removes. Requiring support from at least 3 databases raised F1 from 0.795 to 0.849 (GO:BP) and from 0.791 to 0.850 (Reactome), level with \texttt{gprofiler}.
 \end{itemize}
 
 These scores should not be read as accuracy, because the gene sets are partly derived from homology.
@@ -315,8 +322,8 @@ With experimentally supported GO annotations only, F1 was much lower and nearly 
 \subsection{Combining backends best preserves enrichment results}
 
 After human--mouse--human conversion of 42 disease datasets with the default strategy, the multi-method consensus retained the most input genes (91.3\%), followed by \texttt{gprofiler} (86.0\%), \texttt{homologene} (83.0\%) and \texttt{babelgene} (77.5\%; Fig.~\ref{fig:gsea_roundtrip}b).
-Its enrichment results were also the closest to those obtained without conversion (mean $\rho$ = 0.97, versus 0.93 for \texttt{homologene}, 0.90 for \texttt{gprofiler} and 0.80 for \texttt{babelgene}).
-With \texttt{keep\_both\_species}, \texttt{babelgene} retained 94.6\% of the input genes but also added many genes that were not in the input, which inflated the significance of the top pathway (Fig.~\ref{fig:gsea_roundtrip}a).
+Its enrichment results were also the closest to those obtained without conversion (mean $\rho$ = 0.97, versus 0.93 for \texttt{homologene}, 0.90 for \texttt{gprofiler} and 0.80 for \texttt{babelgene}). Single backends stayed below the consensus with every non-1:1 strategy ($\rho \leq 0.94$; Fig.~\ref{fig:relationships}a).
+With \texttt{keep\_both\_species}, \texttt{babelgene} retained 94.6\% of the input genes but also added genes that were not in the input, equal in number to 30\% of the input, which inflated the significance of the top pathway (Fig.~\ref{fig:gsea_roundtrip}a).
 With the updated \texttt{homologene} table, gene retention rose from 83.0\% to 85.7\%.
 
 The rank of the matching disease pathway was similar with conversion (mean 114--120) and without it (119; $n$ = 38), with no significant difference between backends (Fig.~\ref{fig:gsea_roundtrip}c).
@@ -378,17 +385,17 @@ Based on these findings, we suggest the following guidelines:
         rapid turnaround is needed.
     \item \textbf{Combining evidence}: Use \texttt{method="all"} to keep more genes and to see which backends support each mapping.
     \item \textbf{Distant species or key genes}: Inspect conflicts with \texttt{report\_conflicts()}, and use \texttt{query\_oma()} to cross-check them against the OMA database.
-    \item \textbf{Non-1:1 strategy}: 1:1 homologs (the default) are the most consistent. Keeping other homologs raises coverage but lowers consistency, mostly with \texttt{babelgene} (Fig.~\ref{fig:relationships}).
+    \item \textbf{Non-1:1 strategy}: 1:1 homologs (the default) agree best with other backends and with mouse gene sets. Keeping other homologs raises coverage at some cost in consistency across backends, mostly with \texttt{gprofiler} and \texttt{babelgene} (Fig.~\ref{fig:relationships}).
 \end{itemize}
 
 \subsection{1:1 homologs are the most consistent, but keeping others raises coverage}
 
-Most mapped genes had 1:1 homologs: 92\% with \texttt{gprofiler}, 98\% with \texttt{homologene} and 82\% with \texttt{babelgene}, which returned the most many:many relationships (12\% of genes; Fig.~\ref{fig:relationships}b).
+Of the human genes in MSigDB that were mapped to mouse, most had 1:1 homologs: 92\% with \texttt{gprofiler}, 98\% with \texttt{homologene} and 82\% with \texttt{babelgene}, which returned the most many:many relationships (12\% of genes; Fig.~\ref{fig:relationships}b).
 1:1 pairs were the most consistent with other sources: 97--99\% were also returned by another backend, and 91--92\% of the converted genes were in the mouse GO:BP gene set of the same name. Many:1 pairs came next (85--95\% and 71--80\%), followed by 1:many and many:many pairs (52--84\% and 32--59\%).
 
 Keeping homologs that are not 1:1 changed the 8 benchmarks by at most 2.4 percentage points with \texttt{homologene}, which returns few of them (Fig.~\ref{fig:relationships}a).
-With \texttt{gprofiler} and \texttt{babelgene}, keeping all homologs raised coverage by 7--10 points and every other score except cross-validation, for example GO recovery from 70.5\% to 76.4\% and genes retained after the round trip from 77.5\% to 94.6\% with \texttt{babelgene}. It lowered the share of pairs confirmed by another backend, from 99.8\% to 94.7\% with \texttt{babelgene}, and added genes that were not in the input (Fig.~\ref{fig:gsea_roundtrip}). Keeping only many:1 or only 1:many homologs in addition to 1:1 mostly gave intermediate results.
-1:1 homologs are therefore the most reliable default, and keeping other homologs trades consistency for coverage. As for the other benchmarks, many annotations are inferred by homology, so these results show consistency rather than accuracy.
+With \texttt{gprofiler} and \texttt{babelgene}, keeping all homologs raised coverage by 7--10 points and every other score except cross-validation, for example GO recovery from 70.5\% to 76.4\% and genes retained after the round trip from 77.5\% to 94.6\% with \texttt{babelgene}. It lowered the share of pairs confirmed by another backend, from 99.8\% to 94.7\% with \texttt{babelgene}, and added genes that were not in the input (after the round trip, equal in number to 7\% of the input with \texttt{gprofiler} and 30\% with \texttt{babelgene}; Fig.~\ref{fig:gsea_roundtrip}). Keeping only many:1 or only 1:many homologs in addition to 1:1 mostly gave intermediate results.
+1:1 homologs are therefore the most reliable default, and keeping other homologs trades consistency across backends for coverage. As for the other benchmarks, many annotations are inferred by homology, so these results show consistency rather than accuracy.
 
 \subsection{orthogene adds homology evidence beyond Ensembl}
 
@@ -899,7 +906,7 @@ Silhouettes are from PhyloPic (\url{https://www.phylopic.org}), recolored, and a
     \centering
     \includegraphics[width=1.0\linewidth]{figures/fig_relationships.pdf}
     \caption{\footnotesize \textbf{Effect of keeping homologs that are not 1:1.}
-    \textbf{a}, The 8 benchmarks of Fig.~\ref{fig:method_summary} with each filter of \texttt{convert\_orthologs()}: 1:1 only (\texttt{drop\_both\_species}, the default), 1:1 and many:1 (\texttt{drop\_input\_species}), 1:1 and 1:many (\texttt{drop\_output\_species}), and all homologs (\texttt{keep\_both\_species}). Inputs and scores are those of Fig.~\ref{fig:method_summary}.
+    \textbf{a}, The 8 benchmarks of Fig.~\ref{fig:method_summary} with each of four non-1:1 strategies: 1:1 only (\texttt{drop\_both\_species}, the default), 1:1 and many:1 (\texttt{drop\_input\_species}), 1:1 and 1:many (\texttt{drop\_output\_species}), and all homologs (\texttt{keep\_both\_species}). Inputs and scores are those of Fig.~\ref{fig:method_summary}.
     \textbf{b}, Each type of relationship alone, for all human-to-mouse pairs of the genes in MSigDB: share of the mapped human genes; share of pairs that another backend also returned, among genes that another backend maps; and share of the converted genes that are in the mouse gene set of the same name.
     Relationships are named from the input gene: 1:many means one human gene with several mouse homologs. Types other than 1:1 are rare, especially with \texttt{homologene} (15--186 genes per type).
     }
