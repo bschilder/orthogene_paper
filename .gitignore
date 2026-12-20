@@ -1,0 +1,15 @@
+# LaTeX build files
+/main.pdf
+/supp.pdf
+/output-subdoc/
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+
+.DS_Store
