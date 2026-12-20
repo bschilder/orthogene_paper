@@ -91,7 +91,7 @@ Through automation, robust and flexible handling of homolog ambiguity, and immed
 
 \subsection{Implementation and installation}
 
-\texttt{orthogene} is implemented in R \cite{r} and distributed via Bioconductor \cite{huber_orchestrating_2015}. Docker/Singularity containers are also available \cite{merkel_docker_2014, kurtzer_singularity_2017}. Continuous integration via \texttt{rworkflows} \cite{schilder_rworkflows_2024} and Bioconductor ensures cross-platform testing (Linux, Mac, Windows) with $>$84\% code coverage. Source code is available under GPL-3 (see \textbf{\nameref{sec:code-avail}}, \textbf{\nameref{sec:links}}). 
+\texttt{orthogene} is implemented in R \cite{r} and distributed via Bioconductor \cite{huber_orchestrating_2015}. Docker/Singularity containers are also available \cite{merkel_docker_2014, kurtzer_singularity_2017}. Continuous integration via \texttt{rworkflows} \cite{schilder_rworkflows_2024} and Bioconductor ensures cross-platform testing (Linux, Mac, Windows) with $>$84\% code coverage. Source code is available under GPL-3 (see \textbf{\nameref{sec:code-avail}}). 
 
 \subsection{Input standardization}
 
@@ -156,18 +156,23 @@ Rather than replacing existing homolog databases, \texttt{orthogene} provides a 
 
 \bibliography{bibliography}
 
-\section{Availability}\label{sec:code-avail}
+\section{Software availability}\label{sec:code-avail}\label{sec:links}
 
 \texttt{orthogene} is available on Bioconductor (\url{https://bioconductor.org/packages/orthogene}), GitHub (\url{https://github.com/neurogenomics/orthogene}), and as a Docker/Singularity container.
-Documentation, vignettes, and code coverage ($>$84\%) are at \url{https://neurogenomics.github.io/orthogene/}.
-Supporting data: \url{https://github.com/neurogenomics/orthogene/releases}.
-Download statistics: \url{https://bioconductor.org/packages/stats/bioc/orthogene/}.\label{sec:links}\label{sec:data-avail}
+Combining backends (\texttt{method="all"}) requires version 1.21.1 or later (GitHub or Bioconductor devel).
+Documentation and vignettes are at \url{https://neurogenomics.github.io/orthogene/}.
+
+\section{Data availability}\label{sec:data-avail}
+
+Code and results of all benchmarks are available at \url{https://github.com/bschilder/orthogene_paper}.
+They use public data from MSigDB, Gene Ontology, \texttt{GSEABenchmarkeR} and \texttt{orthogene} (see Supplementary Methods for versions).
+Reference files used by \texttt{orthogene} are at \url{https://github.com/neurogenomics/orthogene/releases}.
 
 \backmatter
 
 \section{Acknowledgments}\label{ack}
 
-Funded by a UK DRI Future Leaders Fellowship [MR/T04327X/1]. We thank the developers of \texttt{gprofiler2}, \texttt{babelgene}, and \texttt{homologene}.
+Funded by a UK DRI Future Leaders Fellowship [MR/T04327X/1]. We thank the developers of \texttt{gprofiler2}, \texttt{babelgene}, and \texttt{homologene}. Claude Code (Anthropic) was used to help write some of the code.
  
 \section{Author Contributions}
 
