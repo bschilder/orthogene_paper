@@ -91,7 +91,7 @@ Through automation, robust and flexible handling of homolog ambiguity, and immed
 
 \subsection{Implementation and installation}
 
-\texttt{orthogene} is implemented in R \cite{r} and distributed via Bioconductor \cite{huber_orchestrating_2015}. Docker/Singularity containers are also available \cite{merkel_docker_2014, kurtzer_singularity_2017}. Continuous integration via \texttt{rworkflows} \cite{schilder_rworkflows_2024} and Bioconductor ensures cross-platform testing (Linux, Mac, Windows) with $>$84\% code coverage. Source code is available under GPL-3 (see \textbf{\nameref{sec:code-avail}}). 
+\texttt{orthogene} is implemented in R \cite{r} and distributed via Bioconductor \cite{huber_orchestrating_2015}. Docker/Singularity containers are also available \cite{merkel_docker_2014, kurtzer_singularity_2017}. Continuous integration via \texttt{rworkflows} \cite{schilder_rworkflows_2024} and Bioconductor ensures cross-platform testing (Linux, Mac, Windows) with $>$90\% code coverage. Source code is available under GPL-3 (see \textbf{\nameref{sec:code-avail}}). 
 
 \subsection{Input standardization}
 
@@ -118,7 +118,7 @@ Results can be returned as a mapping table (Fig.~\ref{fig:workflow}d, \textit{to
 \texttt{all\_species()} and \texttt{all\_genes()} list available species and genes per backend;
 \texttt{create\_background()} generates species-aware gene backgrounds for enrichment tests;
 \texttt{plot\_orthotree()} produces annotated phylogenetic trees showing ortholog counts per species (Fig.~\ref{fig:orthotree}).
-Since release, \texttt{orthogene} has been installed 26,435 times by 17,035 unique IPs, ranking in the top 13\% of Bioconductor packages (Fig.~\ref{fig:downloads}), and is used as a dependency by packages including \texttt{BulkSignalR} \cite{villemin_inferring_2023} and \texttt{sparrow} \cite{sparrow}.
+By December 2026, \texttt{orthogene} ranked in the top 15\% of Bioconductor packages, with 51,641 downloads and $\sim$1,000 unique IPs per month that year (Supplementary Fig.~\ref{fig:downloads}). It is used by packages including \texttt{BulkSignalR} \cite{villemin_inferring_2023} and \texttt{sparrow} \cite{sparrow}.
 
 \section{Benchmarks}
 
