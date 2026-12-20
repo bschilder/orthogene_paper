@@ -139,7 +139,7 @@ Based on these findings, we recommend:
     \item \textbf{Default:} \texttt{method="gprofiler"} (most species, and slightly higher agreement with reference gene sets).
     \item \textbf{Offline or speed:} \texttt{method="homologene"} or \texttt{"babelgene"} (local data, fewer species).
     \item \textbf{Distant species or key genes:} \texttt{method="all"}, then inspect disagreements with \texttt{report\_conflicts()}.
-    \item \textbf{More genes:} \texttt{non121\_strategy="keep\_both\_species"}, although other backends confirm fewer of the added pairs.
+    \item \textbf{More genes:} \texttt{non121\_strategy="keep\_both\_species"}, at some cost in consistency across backends.
 \end{itemize}
 
 \section{Discussion}
