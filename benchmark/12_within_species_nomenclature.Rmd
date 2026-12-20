@@ -1,0 +1,189 @@
+---
+title: "12: Within-species nomenclature conversion (0 MYA baseline)"
+output: rmarkdown::html_vignette
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=TRUE, warning=FALSE)
+```
+
+Information loss from gene identifier conversion *within* human, with no homolog
+mapping. The genes of 200 sampled GO:BP terms (15-300 genes, `org.Hs.eg.db`) are
+retrieved as Ensembl, UniProt, RefSeq or Entrez identifiers, converted to HGNC
+symbols with `gprofiler2::gconvert()`, and all 4,854 GO:BP terms of that size
+are ranked by Jaccard similarity to the converted set. A *top-1 hit* means that
+no term scored higher than the correct one.
+
+**What the saved file contains.** `data/bench_go_within_species.csv.gz` has
+1,000 rows: 200 terms x 5 formats.
+
+| Format | Rows | Use |
+|---|---|---|
+| ENSEMBL, UNIPROT, REFSEQ | 600 | the 0 MYA point: 200 terms x 3 formats |
+| SYMBOL | 200 | not converted, so always 100%; not used |
+| ENTREZID | 200 | all failed (0 genes converted); not used |
+
+The Entrez rows failed because numeric identifiers need
+`gconvert(numeric_ns = "ENTREZGENE_ACC")`, which was not set. It is not a
+limitation of g:Convert. The chunk `entrez` repeats this format with the
+argument set and saves the result in `data/bench_sensitivity.csv`.
+
+**Comparison with benchmark 07.** The method is the same, but the test is
+easier: GO:BP only, 15-300 genes instead of 10-500, and the converted genes are
+compared with the annotations they came from. The 0 MYA point therefore shows
+the loss from identifier conversion only. It does not show how much of the
+decline at larger distances is due to homolog mapping, because the annotations
+of two species also differ.
+
+Run the chunks in order from `benchmark`.
+
+```{r functions, eval=FALSE}
+source("load_orthogene.R")
+library(data.table)
+library(Matrix)
+library(AnnotationDbi)
+library(org.Hs.eg.db)
+
+#### GO:BP gene sets (15-300 symbols) ####
+ann <- as.data.table(AnnotationDbi::select(
+    org.Hs.eg.db, keys=keys(org.Hs.eg.db, "GOALL"), keytype="GOALL",
+    columns=c("GOALL", "ONTOLOGYALL", "SYMBOL", "ENTREZID")))
+ann <- unique(ann[ONTOLOGYALL == "BP" & !is.na(SYMBOL) & SYMBOL != "",
+                  .(go_term=GOALL, SYMBOL, ENTREZID)])
+sizes <- ann[, .(n=uniqueN(SYMBOL)), by=go_term][n >= 15 & n <= 300]
+targets <- unique(ann[go_term %in% sizes$go_term, .(go_term, gene=SYMBOL)])
+set.seed(2024)
+sampled_terms <- sample(sizes$go_term, 200)
+message(nrow(sizes), " target terms, ", length(sampled_terms), " sampled")
+
+#### Identifiers of the sampled terms, one format at a time ####
+get_ids <- function(format) {
+    genes <- ann[go_term %in% sampled_terms]
+    if (format %in% names(genes)) {
+        return(unique(genes[, .(go_term, id=get(format))]))
+    }
+    x <- as.data.table(AnnotationDbi::select(
+        org.Hs.eg.db, keys=unique(genes$ENTREZID), keytype="ENTREZID",
+        columns=format))
+    setnames(x, format, "id")
+    unique(merge(genes, x[!is.na(id) & id != ""], by="ENTREZID",
+                 allow.cartesian=TRUE)[, .(go_term, id)])
+}
+
+#### Convert identifiers to HGNC symbols ####
+## Conversion is per identifier, so the union is converted once.
+## Failed requests are repeated, then stop: they are never counted as "no hit".
+to_symbol <- function(ids, numeric_ns="", chunk=5000) {
+    rbindlist(lapply(split(ids, ceiling(seq_along(ids) / chunk)), function(b) {
+        for (k in 1:5) {
+            res <- tryCatch(gprofiler2::gconvert(
+                query=b, organism="hsapiens", target="HGNC",
+                numeric_ns=numeric_ns, mthreshold=1, filter_na=TRUE),
+                error=function(e) e)
+            if (!inherits(res, "error")) break
+            if (k == 5) stop(res)
+            Sys.sleep(5 * 2^k)
+        }
+        Sys.sleep(1)
+        if (is.null(res)) return(NULL)
+        res <- as.data.table(res)[!orthogene:::find_all_nas(name)]
+        res[, .(id=as.character(input), gene=name)]
+    }))
+}
+
+#### Rank of the correct term (minimum rank, so ties count as hits) ####
+rank_sets <- function(converted) {
+    genes <- union(targets$gene, converted$gene)
+    incidence <- function(d, terms) sparseMatrix(
+        i=match(d$gene, genes), j=match(d$go_term, terms), x=1,
+        dims=c(length(genes), length(terms)))
+    tm <- incidence(targets, sizes$go_term)
+    cm <- incidence(converted, sampled_terms)
+    inter <- as.matrix(crossprod(cm, tm))
+    jac <- inter / (outer(colSums(cm), colSums(tm), "+") - inter)
+    own <- jac[cbind(seq_along(sampled_terms),
+                     match(sampled_terms, sizes$go_term))]
+    data.table(go_term=sampled_terms, n_converted=as.integer(colSums(cm)),
+               jaccard=own, rank=as.integer(rowSums(jac > own + 1e-12)) + 1L,
+               n_target_sets=nrow(sizes))
+}
+
+run_format <- function(format, numeric_ns="") {
+    ids <- get_ids(format)
+    if (format == "SYMBOL") {
+        converted <- ids[, .(go_term, gene=id)]
+    } else {
+        map <- to_symbol(unique(ids$id), numeric_ns)
+        converted <- if (nrow(map) == 0) {
+            data.table(go_term=character(), gene=character())
+        } else unique(merge(ids, map, by="id")[, .(go_term, gene)])
+    }
+    res <- rank_sets(converted)
+    ## A term with fewer than 3 converted genes is a failure
+    res[n_converted < 3, `:=`(jaccard=NA_real_, rank=NA_integer_)]
+    res[, `:=`(id_format=format, top1_hit=!is.na(rank) & rank == 1L)]
+    res[ids[, .(n_input=.N), by=go_term], n_input := i.n_input, on="go_term"]
+    res[, .(go_term, id_format, n_input, n_converted, jaccard, rank,
+            n_target_sets, top1_hit)]
+}
+```
+
+```{r run, eval=FALSE}
+formats <- c("SYMBOL", "ENSEMBL", "ENTREZID", "UNIPROT", "REFSEQ")
+message("g:Profiler ",
+        gprofiler2::get_version_info("hsapiens")$gprofiler_version)
+results <- rbindlist(lapply(formats, run_format))
+results <- results[order(match(go_term, sampled_terms))]
+fwrite(results, "data/bench_go_within_species.csv.gz")
+```
+
+```{r entrez, eval=FALSE}
+#### Entrez IDs with the namespace of numeric identifiers set ####
+entrez <- run_format("ENTREZID", numeric_ns="ENTREZGENE_ACC")
+print(entrez[, .(n=.N, failed=sum(is.na(rank)), top1=100 * mean(top1_hit),
+                 median_jaccard=median(jaccard), min_jaccard=min(jaccard))])
+
+#### Save: replace these rows, keep those of the other benchmarks ####
+save_sensitivity <- function(x, file="data/bench_sensitivity.csv") {
+    x <- x[, .(analysis, benchmark, backend, setting, value=round(value, 4),
+               n=as.integer(n))]
+    key <- c("analysis", "benchmark", "backend", "setting")
+    stopifnot(!anyDuplicated(x, by=key), !anyNA(x))
+    if (file.exists(file)) x <- rbind(fread(file)[!x, on=key], x)
+    fwrite(x[order(analysis, benchmark, backend, setting)], file)
+}
+save_sensitivity(entrez[, .(
+    analysis="entrez_numeric_namespace",
+    benchmark=c("12 within human: GO:BP top-1 recovery (%)",
+                "12 within human: median Jaccard"),
+    backend="g:Convert", setting="ENTREZID, numeric_ns = ENTREZGENE_ACC",
+    value=c(100 * mean(top1_hit), median(jaccard)), n=.N)])
+```
+
+Summary per format. Failures stay in the denominator.
+
+```{r summary, eval=FALSE}
+library(data.table)
+results <- fread("data/bench_go_within_species.csv.gz")
+print(results[, .(terms=.N, failed=sum(is.na(rank)), top1=sum(top1_hit),
+                  top1_pct=100 * mean(top1_hit),
+                  mean_jaccard=mean(jaccard, na.rm=TRUE),
+                  median_jaccard=median(jaccard, na.rm=TRUE),
+                  min_jaccard=if (all(is.na(jaccard))) NA_real_ else
+                      min(jaccard, na.rm=TRUE)), by=id_format], digits=4)
+
+## 0 MYA point: 200 terms x 3 formats
+baseline <- results[id_format %in% c("ENSEMBL", "UNIPROT", "REFSEQ")]
+stopifnot(nrow(baseline) == 600, !anyNA(baseline$rank))
+ci <- prop.test(sum(baseline$top1_hit), nrow(baseline), correct=FALSE)$conf.int
+cat(sum(baseline$top1_hit), "of", nrow(baseline), "=",
+    round(100 * mean(baseline$top1_hit), 2), "%, Wilson 95% CI",
+    round(100 * ci, 2), "\n")
+
+## The only miss: most genes of this term are microRNAs, which have no protein
+## and therefore no UniProt accession.
+print(baseline[top1_hit == FALSE])
+missed <- targets[go_term == baseline[top1_hit == FALSE, go_term], gene]
+cat(length(missed), "genes, of which", sum(grepl("^MIR", missed)),
+    "are microRNA genes\n")
+```

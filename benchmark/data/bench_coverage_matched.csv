@@ -1,0 +1,92 @@
+species,method,input,n_input,n_any,n_11,pct_any,pct_11
+Pan troglodytes,homologene,homologene,18703,17456,17185,93.3,91.9
+Pan troglodytes,homologene,shared,13806,13581,13568,98.4,98.3
+Pan troglodytes,gprofiler,homologene,18703,15093,14796,80.7,79.1
+Pan troglodytes,gprofiler,shared,13806,13575,13497,98.3,97.8
+Pan troglodytes,babelgene,homologene,18703,15536,14987,83.1,80.1
+Pan troglodytes,babelgene,shared,13806,13806,13480,100,97.6
+Macaca mulatta,homologene,homologene,16816,15472,15077,92,89.7
+Macaca mulatta,homologene,shared,11013,10810,10786,98.2,97.9
+Macaca mulatta,gprofiler,homologene,16816,11435,10889,68,64.8
+Macaca mulatta,gprofiler,shared,11013,10818,10732,98.2,97.4
+Macaca mulatta,babelgene,homologene,16816,11759,11044,69.9,65.7
+Macaca mulatta,babelgene,shared,11013,11013,10619,100,96.4
+Canis lupus familiaris,homologene,homologene,18117,16634,16020,91.8,88.4
+Canis lupus familiaris,homologene,shared,13865,13623,13589,98.3,98
+Canis lupus familiaris,gprofiler,homologene,18117,14329,13446,79.1,74.2
+Canis lupus familiaris,gprofiler,shared,13865,13621,13324,98.2,96.1
+Canis lupus familiaris,babelgene,homologene,18117,14751,14205,81.4,78.4
+Canis lupus familiaris,babelgene,shared,13865,13865,13580,100,97.9
+Bos taurus,homologene,homologene,18796,16808,15876,89.4,84.5
+Bos taurus,homologene,shared,14384,14040,13974,97.6,97.1
+Bos taurus,gprofiler,homologene,18796,14552,14044,77.4,74.7
+Bos taurus,gprofiler,shared,14384,14121,13913,98.2,96.7
+Bos taurus,babelgene,homologene,18796,15161,14155,80.7,75.3
+Bos taurus,babelgene,shared,14384,14384,13839,100,96.2
+Mus musculus,homologene,homologene,21207,17224,16482,81.2,77.7
+Mus musculus,homologene,shared,16431,15386,15058,93.6,91.6
+Mus musculus,gprofiler,homologene,21207,16036,14936,75.6,70.4
+Mus musculus,gprofiler,shared,16431,15851,14885,96.5,90.6
+Mus musculus,babelgene,homologene,21207,16754,13933,79,65.7
+Mus musculus,babelgene,shared,16431,16431,13777,100,83.8
+Rattus norvegicus,homologene,homologene,20616,16867,15803,81.8,76.7
+Rattus norvegicus,homologene,shared,14628,13914,13812,95.1,94.4
+Rattus norvegicus,gprofiler,homologene,20616,15000,13347,72.8,64.7
+Rattus norvegicus,gprofiler,shared,14628,14245,13155,97.4,89.9
+Rattus norvegicus,babelgene,homologene,20616,15539,14060,75.4,68.2
+Rattus norvegicus,babelgene,shared,14628,14628,13657,100,93.4
+Gallus gallus,homologene,homologene,14594,12871,12004,88.2,82.3
+Gallus gallus,homologene,shared,10789,10447,10398,96.8,96.4
+Gallus gallus,gprofiler,homologene,14594,10890,10479,74.6,71.8
+Gallus gallus,gprofiler,shared,10789,10476,10266,97.1,95.2
+Gallus gallus,babelgene,homologene,14594,11009,10635,75.4,72.9
+Gallus gallus,babelgene,shared,10789,10789,10491,100,97.2
+Xenopus (Silurana) tropicalis,homologene,homologene,18382,13739,12123,74.7,66
+Xenopus (Silurana) tropicalis,homologene,shared,2961,2645,2576,89.3,87
+Xenopus (Silurana) tropicalis,gprofiler,homologene,18382,11192,9548,60.9,51.9
+Xenopus (Silurana) tropicalis,gprofiler,shared,2961,2477,2062,83.7,69.6
+Xenopus (Silurana) tropicalis,babelgene,homologene,18382,11504,8524,62.6,46.4
+Xenopus (Silurana) tropicalis,babelgene,shared,2961,2961,2173,100,73.4
+Danio rerio,homologene,homologene,20895,14721,10557,70.5,50.5
+Danio rerio,homologene,shared,3163,2203,1701,69.6,53.8
+Danio rerio,gprofiler,homologene,20895,10632,8117,50.9,38.8
+Danio rerio,gprofiler,shared,3163,1850,1213,58.5,38.3
+Danio rerio,babelgene,homologene,20895,11568,6598,55.4,31.6
+Danio rerio,babelgene,shared,3163,3163,1528,100,48.3
+Drosophila melanogaster,homologene,homologene,8436,4480,4058,53.1,48.1
+Drosophila melanogaster,homologene,shared,5019,3151,2881,62.8,57.4
+Drosophila melanogaster,gprofiler,homologene,8436,5242,2754,62.1,32.6
+Drosophila melanogaster,gprofiler,shared,5019,4001,2127,79.7,42.4
+Drosophila melanogaster,babelgene,homologene,8436,5382,2330,63.8,27.6
+Drosophila melanogaster,babelgene,shared,5019,5019,2099,100,41.8
+Anopheles gambiae,homologene,homologene,8428,4409,4019,52.3,47.7
+Anopheles gambiae,gprofiler,homologene,8428,0,0,0,0
+Caenorhabditis elegans,homologene,homologene,7545,3786,2872,50.2,38.1
+Caenorhabditis elegans,homologene,shared,4180,2897,2204,69.3,52.7
+Caenorhabditis elegans,gprofiler,homologene,7545,4058,1734,53.8,23
+Caenorhabditis elegans,gprofiler,shared,4180,3121,1437,74.7,34.4
+Caenorhabditis elegans,babelgene,homologene,7545,4270,1345,56.6,17.8
+Caenorhabditis elegans,babelgene,shared,4180,4180,1321,100,31.6
+Arabidopsis thaliana,homologene,homologene,19013,3334,1591,17.5,8.4
+Arabidopsis thaliana,gprofiler,homologene,19013,0,0,0,0
+Oryza sativa,homologene,homologene,16106,2704,1706,16.8,10.6
+Oryza sativa,gprofiler,homologene,16106,0,0,0,0
+Saccharomyces cerevisiae,homologene,homologene,4579,1355,1164,29.6,25.4
+Saccharomyces cerevisiae,homologene,shared,2635,1286,1103,48.8,41.9
+Saccharomyces cerevisiae,gprofiler,homologene,4579,2464,1364,53.8,29.8
+Saccharomyces cerevisiae,gprofiler,shared,2635,2135,1282,81,48.7
+Saccharomyces cerevisiae,babelgene,homologene,4579,2646,1476,57.8,32.2
+Saccharomyces cerevisiae,babelgene,shared,2635,2635,1471,100,55.8
+Schizosaccharomyces pombe,homologene,homologene,3018,1455,1284,48.2,42.5
+Schizosaccharomyces pombe,homologene,shared,1589,996,853,62.7,53.7
+Schizosaccharomyces pombe,gprofiler,homologene,3018,0,0,0,0
+Schizosaccharomyces pombe,gprofiler,shared,1589,0,0,0,0
+Schizosaccharomyces pombe,babelgene,homologene,3018,1592,857,52.8,28.4
+Schizosaccharomyces pombe,babelgene,shared,1589,1589,854,100,53.7
+Kluyveromyces lactis,homologene,homologene,4283,1246,1229,29.1,28.7
+Eremothecium gossypii,homologene,homologene,3874,1206,1193,31.1,30.8
+Eremothecium gossypii,gprofiler,homologene,3874,0,0,0,0
+Neurospora crassa,homologene,homologene,5807,1511,1497,26,25.8
+Neurospora crassa,gprofiler,homologene,5807,0,0,0,0
+Magnaporthe oryzae,homologene,homologene,6598,1599,1561,24.2,23.7
+Magnaporthe oryzae,gprofiler,homologene,6598,0,0,0,0

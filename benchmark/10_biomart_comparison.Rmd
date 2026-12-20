@@ -1,0 +1,978 @@
+---
+title: "10: Comparison with biomaRt"
+output: rmarkdown::html_vignette
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=TRUE, warning=FALSE)
+```
+
+Head-to-head comparison of biomaRt with every orthogene backend, on identical
+input genes, for mapping genes to human. The question is what orthogene adds
+beyond Ensembl, and where it adds nothing:
+
+1. **Coverage**: how many genes get a human homolog, and how many are 1:1?
+2. **Agreement**: which gene pairs are found only by biomaRt, or only by
+   orthogene, and are the latter supported by databases other than Ensembl?
+3. **Same release**: does the `gprofiler` backend differ from biomaRt once both
+   use the same Ensembl release and the same Ensembl gene IDs?
+4. **Biological validity**: F1 against MSigDB native mouse gene sets
+   (same metric as `04_msigdb_native.Rmd`).
+5. **Organisms**: how many organisms have human homologs in each tool?
+6. **Speed**: the same mouse-to-human task, repeated.
+
+Design notes:
+
+- biomaRt is queried at two Ensembl releases: 116 (current release when this was
+  run) and 114 (the release behind g:Profiler at the time). Coverage and
+  agreement use 116, which is what a biomaRt user gets. Release 114 is used only
+  to compare `gprofiler` with biomaRt **by Ensembl gene ID** (`same_release`).
+  Looking up release 116 symbols in release 114 would count renamed genes as
+  missing (about 4,400 of 23,335 zebrafish symbols), so that is not done.
+- The `gprofiler` backend is itself derived from Ensembl, so it is *expected* to
+  be close to biomaRt. `homologene` and `babelgene` are the backends that bring
+  other evidence.
+- Two input universes are used because each one favours one side:
+  HomoloGene symbols (benchmark 02; favours `homologene`/`babelgene`) and all
+  Ensembl protein-coding gene symbols (favours biomaRt/`gprofiler`).
+- `method="all"` keeps the best-supported homolog of each gene *before* the 1:1
+  filter, so one-to-many genes can survive. "orthogene union" applies the strict
+  1:1 rule to the pairs of all backends together.
+- A failed request is retried and then stops the run: it is never counted as
+  "no homolog". Zeros that are not measured (species that a tool does not offer)
+  are marked in the `status` column of `bench_biomart_coverage.csv.gz`.
+- Run on 2026-12-19 with biomaRt 2.66.1, Ensembl 116/114, g:Profiler
+  e114_eg62_p19_9dc92ac8, babelgene 22.9 and MSigDB 2026.1.
+- Chunks are run in order from `benchmark`. Raw downloads are cached in
+  `raw_dir`; delete it to query the servers again.
+
+```{r functions, eval=FALSE}
+source("load_orthogene.R")
+library(biomaRt)
+library(data.table)
+
+raw_dir <- Sys.getenv("ORTHOGENE_BIOMART_CACHE",
+                      file.path(tempdir(), "biomart_raw"))
+dir.create(raw_dir, showWarnings=FALSE, recursive=TRUE)
+releases <- c(116L, 114L)  # current Ensembl release; release used by g:Profiler
+backends <- c("gprofiler","homologene","babelgene")
+
+## The 20 species of 02_multi_method_consensus.Rmd.
+## dataset = Ensembl main BioMart dataset prefix (NA: not in Ensembl main).
+species_tab <- data.table(
+    common = c("chimp","macaque","dog","cow","mouse","rat","chicken","xenopus",
+        "zebrafish","fly","worm","yeast","mosquito","arabidopsis","rice",
+        "fission yeast","K. lactis","E. gossypii","N. crassa","M. oryzae"),
+    species = c("Pan troglodytes","Macaca mulatta","Canis lupus familiaris",
+        "Bos taurus","Mus musculus","Rattus norvegicus","Gallus gallus",
+        "Xenopus (Silurana) tropicalis","Danio rerio","Drosophila melanogaster",
+        "Caenorhabditis elegans","Saccharomyces cerevisiae","Anopheles gambiae",
+        "Arabidopsis thaliana","Oryza sativa","Schizosaccharomyces pombe",
+        "Kluyveromyces lactis","Eremothecium gossypii","Neurospora crassa",
+        "Magnaporthe oryzae"),
+    dataset = c("ptroglodytes","mmulatta","clfamiliaris","btaurus","mmusculus",
+        "rnorvegicus","ggallus","xtropicalis","drerio","dmelanogaster",
+        "celegans","scerevisiae", rep(NA, 8)),
+    ## Ensembl Genomes mart and dataset (NA: no dataset for this species)
+    eg_mart = c(rep(NA, 12), "metazoa_mart","plants_mart","plants_mart",
+        "fungi_mart", NA, NA, "fungi_mart","fungi_mart"),
+    eg_dataset = c(rep(NA, 12), "agambiae_eg_gene","athaliana_eg_gene",
+        "osativa_eg_gene","spombe_eg_gene", NA, NA, "ncrassa_eg_gene",
+        "poryzae_eg_gene"))
+main_species <- species_tab[!is.na(dataset)]
+
+raw_file <- function(x, release)
+    file.path(raw_dir, sprintf("%s_e%d.csv.gz", x, release))
+quiet <- function(x) suppressMessages(suppressWarnings(x))
+
+## ---- Same rules as convert_orthologs(non121_strategy="drop_both_species") --
+## Unique symbol pairs, then drop every gene seen more than once on either side.
+one2one <- function(m) {
+    m <- unique(m[, .(input_gene, ortholog_gene)])
+    dup_in  <- m$input_gene[duplicated(m$input_gene)]
+    dup_out <- m$ortholog_gene[duplicated(m$ortholog_gene)]
+    m[!input_gene %in% dup_in & !ortholog_gene %in% dup_out]
+}
+## g:Profiler returns "N/A" and babelgene "" for unmapped/unnamed human genes.
+## On the input side only NA and "" are missing: "na" and "nan" are fly genes.
+no_name <- function(x) is.na(x) | x == ""
+drop_na_pairs <- function(m) {
+    m <- as.data.table(m)
+    m[!no_name(input_gene) & !orthogene:::find_all_nas(ortholog_gene)]
+}
+no_pairs <- data.table(input_gene=character(), ortholog_gene=character(),
+                       target_id=character(), support=character())
+## A failed request must never look like "no homologs": retry, then stop.
+with_retry <- function(f, what, n=4) {
+    for (i in seq_len(n)) {
+        r <- tryCatch(quiet(f()), error=function(e) e)
+        if (!inherits(r, "error")) return(r)
+        message(what, ", attempt ", i, ": ", conditionMessage(r))
+        if (i < n) Sys.sleep(10 * i)
+    }
+    stop(what, " failed ", n, " times: ", conditionMessage(r), call.=FALSE)
+}
+is_supported <- function(species, method) !is.null(quiet(map_species(species,
+    method=method, output_format="id", verbose=FALSE)))
+## One backend, on a vector of genes. With filter_na=FALSE (the default)
+## g:Profiler also returns the genes it cannot map. It leaves out a few that it
+## resolves to a gene it has no homology data for (e.g. chimp FAM231D); these stay
+## in the denominator. More than 1% missing would mean a partial answer.
+map_raw <- function(genes, input_species, output_species, method) {
+    what <- paste(method, input_species, "to", output_species)
+    m <- with_retry(function() {
+        r <- map_orthologs(genes=genes, input_species=input_species,
+            output_species=output_species, method=method, verbose=FALSE)
+        if (is.null(r)) stop("no answer")
+        if (method == "gprofiler" &&
+            length(setdiff(genes, r$input_gene)) > 0.01 * length(genes))
+            stop("more than 1% of the genes are missing from the answer")
+        r }, what)
+    if (method == "gprofiler") message(what, ": ", length(setdiff(genes,
+        m$input_gene)), " of ", length(genes), " genes not in the answer")
+    as.data.table(m)
+}
+map_backend <- function(genes, input_species, output_species, method) {
+    if (!is_supported(input_species, method)) return(no_pairs)
+    m <- map_raw(genes, input_species, output_species, method)
+    m[, target_id := as.character(
+        if (method == "gprofiler") ortholog_ensg else ortholog_geneID)]
+    if (!"support" %in% names(m)) m[, support := NA_character_]
+    drop_na_pairs(m)[, .(input_gene=as.character(input_gene),
+        ortholog_gene=as.character(ortholog_gene), target_id, support)]
+}
+## Find genes in a name column like BioMart's symbol filter, which ignores case:
+## exact matches first, then case-insensitive ones for the remaining genes.
+match_names <- function(genes, name, id) {
+    d <- unique(data.table(name=name, id=id)[name != ""])
+    exact <- d[name %in% genes, .(input_gene=name, id)]
+    rest <- data.table(input_gene=setdiff(genes, d$name))[, lc := tolower(input_gene)]
+    unique(rbind(exact, merge(rest, d[, .(lc=tolower(name), id)], by="lc",
+        allow.cartesian=TRUE)[, .(input_gene, id)]))
+}
+## method="all": best-supported homolog per gene (as in convert_orthologs())
+pick_all <- function(maps) {
+    u <- rbindlist(lapply(names(maps), function(b)
+        unique(maps[[b]][, .(input_gene, ortholog_gene)])[, method := b]))
+    u <- u[, .(n_methods=uniqueN(method)), by=.(input_gene, ortholog_gene)]
+    setorder(u, -n_methods, input_gene, ortholog_gene)
+    list(union=u, pick=u[!duplicated(input_gene)])
+}
+```
+
+```{r fetch, eval=FALSE}
+## Every connection and query attempt (including failures) goes in a log.
+fetch_release <- function(release) {
+    logf <- file.path(raw_dir, sprintf("attempt_log_e%d.csv", release))
+    logit <- function(...) fwrite(data.table(time=format(Sys.time(), "%F %T"),
+        release=release, ...), logf, append=file.exists(logf))
+    clean <- function(e) substr(gsub("[\r\n,]+", " ", conditionMessage(e)), 1, 250)
+    connect <- function(dset, n=6) {
+        for (i in seq_len(n)) {
+            t0 <- Sys.time()
+            m <- tryCatch(
+                if (release == releases[1]) useEnsembl("genes", dataset=dset)
+                else useEnsembl("genes", dataset=dset, version=release),
+                error=function(e) e)
+            ok <- !inherits(m, "error")
+            logit(dataset=dset, step="connect", query="connect", attempt=i, ok=ok,
+                secs=round(as.numeric(difftime(Sys.time(), t0, units="secs")), 2),
+                rows=NA, host=if (ok) m@host else NA,
+                error=if (ok) "" else clean(m))
+            if (ok) return(m)
+            Sys.sleep(5 * i)
+        }
+        stop("Could not connect to ", dset, " (release ", release, "): ", clean(m))
+    }
+    ## Returns NULL after n failures only if the caller has another way (required=FALSE)
+    query <- function(m, dset, step, label, n=3, required=TRUE, ...) {
+        for (i in seq_len(n)) {
+            t0 <- Sys.time()
+            r <- tryCatch(quiet(getBM(mart=m, useCache=FALSE, ...)),
+                          error=function(e) e)
+            ok <- !inherits(r, "error")
+            logit(dataset=dset, step=step, query=label, attempt=i, ok=ok,
+                secs=round(as.numeric(difftime(Sys.time(), t0, units="secs")), 2),
+                rows=if (ok) nrow(r) else NA, host=m@host,
+                error=if (ok) "" else clean(r))
+            if (ok) return(as.data.table(r))
+            Sys.sleep(10 * i)
+            if (i < n) m <- connect(dset)
+        }
+        if (required) stop("Query failed: ", dset, ", ", label, " (release ",
+                           release, "): ", clean(r))
+        NULL
+    }
+    save_query <- function(name, ...) {
+        f <- raw_file(name, release)
+        if (file.exists(f)) return(invisible())
+        fwrite(unique(query(...)), f)
+    }
+    ## Some gene synonyms contain quote characters, which silently truncate the
+    ## table with the getBM() default, hence quote="". Worm has no synonym
+    ## attribute in release 114.
+    save_synonyms <- function(name, m, dset) {
+        f <- raw_file(name, release)
+        if (file.exists(f)) return(invisible())
+        if (!"external_synonym" %in% listAttributes(m)$name) {
+            fwrite(data.table(ensembl_gene_id="", external_synonym="")[0], f)
+        } else save_query(name, m, dset, "ids", "synonyms", quote="",
+            attributes=c("ensembl_gene_id","external_synonym"))
+    }
+    homolog_attrs <- function(prefix) c("ensembl_gene_id", "external_gene_name",
+        paste0(prefix, "_homolog_", c("ensembl_gene", "associated_gene_name",
+                                      "orthology_type")))
+    ## Human tables, and human -> mouse homologs for the gene set test
+    hs <- "hsapiens_gene_ensembl"
+    if (!all(file.exists(raw_file(c("human_genes","human_syn","human_entrez",
+                                    "human2mouse_homologs"), release)))) {
+        m <- connect(hs)
+        save_query("human_genes", m, hs, "genes", "human genes",
+            attributes=c("ensembl_gene_id","external_gene_name","gene_biotype"))
+        save_synonyms("human_syn", m, hs)
+        save_query("human_entrez", m, hs, "ids", "human entrez",
+            attributes=c("ensembl_gene_id","entrezgene_id"))
+        save_query("human2mouse_homologs", m, hs, "homologs_single",
+            "whole genome (human to mouse)",
+            attributes=homolog_attrs("mmusculus"))
+    }
+    for (k in seq_len(nrow(main_species))) {
+        s <- main_species$common[k]
+        dset <- paste0(main_species$dataset[k], "_gene_ensembl")
+        if (all(file.exists(raw_file(paste0(s, c("_homologs","_genes","_syn")),
+                                     release)))) next
+        m <- connect(dset)
+        save_query(paste0(s, "_genes"), m, dset, "genes", "all genes",
+            attributes=c("ensembl_gene_id","external_gene_name","gene_biotype",
+                         "chromosome_name"))
+        save_synonyms(paste0(s, "_syn"), m, dset)
+        if (file.exists(raw_file(paste0(s, "_homologs"), release))) next
+        ## One query for the whole genome ...
+        r <- query(m, dset, "homologs_single", "whole genome", required=FALSE,
+                   attributes=homolog_attrs("hsapiens"))
+        ## ... and if that fails, one query per chromosome / scaffold group.
+        if (is.null(r)) {
+            n <- fread(raw_file(paste0(s, "_genes"), release))[, .N,
+                by=.(chr=as.character(chromosome_name))]
+            small <- n[N < 200]$chr
+            sets <- c(as.list(n[N >= 200]$chr), if (length(small))
+                split(small, ceiling(seq_along(small) / 400)))
+            r <- rbindlist(lapply(seq_along(sets), function(i) query(m, dset,
+                "homologs_chromosome", paste0("batch", i, "/", length(sets)),
+                n=5, attributes=homolog_attrs("hsapiens"),
+                filters="chromosome_name", values=sets[[i]])))
+        }
+        fwrite(unique(r), raw_file(paste0(s, "_homologs"), release))
+        Sys.sleep(1)
+    }
+}
+for (r in releases) fetch_release(r)
+## The gene and homolog queries both cover the whole genome, so a table that was
+## cut short on the way shows up as genes missing from one of the two.
+for (r in releases) for (s in c(main_species$common, "human")) {
+    g <- fread(raw_file(paste0(s, "_genes"), r))$ensembl_gene_id
+    h <- fread(raw_file(if (s == "human") "human2mouse_homologs" else
+        paste0(s, "_homologs"), r))$ensembl_gene_id
+    if (!setequal(g, h)) stop("Incomplete download: ", s, ", release ", r)
+}
+
+## Do the Ensembl Genomes marts offer human homologs for the other 8 species?
+f_eg <- file.path(raw_dir, "ensembl_genomes_human_homologs.csv")
+if (!file.exists(f_eg)) {
+    eg <- rbindlist(lapply(which(is.na(species_tab$dataset)), function(i) {
+        d <- species_tab[i]
+        if (is.na(d$eg_dataset)) return(data.table(species=d$species,
+            eg_dataset=NA, n_homolog_species=NA, human_homologs=FALSE))
+        a <- NULL
+        for (k in 1:5) {
+            a <- tryCatch(listAttributes(useEnsemblGenomes(d$eg_mart,
+                dataset=d$eg_dataset))$name, error=function(e) NULL)
+            if (!is.null(a)) break
+            Sys.sleep(5 * k)
+        }
+        if (is.null(a)) stop("No answer from ", d$eg_mart)
+        h <- unique(sub("_(eg_)?homolog.*", "", grep("homolog", a, value=TRUE)))
+        data.table(species=d$species, eg_dataset=d$eg_dataset,
+            n_homolog_species=length(h), human_homologs=any(grepl("sapiens", a)))
+    }))
+    fwrite(eg, f_eg)
+}
+```
+
+```{r map, eval=FALSE}
+## Map the union of both universes once per species and backend, then subset.
+f_maps <- file.path(raw_dir, "orthogene_maps.rds")
+if (!file.exists(f_maps)) {
+    gp_version <- gprofiler2::get_version_info()
+    maps <- lapply(seq_len(nrow(species_tab)), function(i) {
+        sp <- species_tab$species[i]; s <- species_tab$common[i]
+        f <- file.path(raw_dir, paste0("orthogene_map_", gsub("[. ]+", "_", s), ".rds"))
+        if (file.exists(f)) return(readRDS(f))
+        u <- list(homologene=quiet(all_genes(species=sp, method="homologene",
+                                             verbose=FALSE))$Gene.Symbol)
+        if (!is.na(species_tab$dataset[i]))
+            u$ensembl <- fread(raw_file(paste0(s, "_genes"), releases[1]))[
+                gene_biotype == "protein_coding"]$external_gene_name
+        u <- lapply(u, function(g) { g <- unique(as.character(g)); g[!no_name(g)] })
+        all_g <- unique(unlist(u))
+        m <- lapply(setNames(backends, backends), function(b) {
+            r <- map_backend(all_g, sp, "human", b)
+            if (b == "gprofiler") Sys.sleep(2)
+            r })
+        ids <- vapply(backends, function(b) { x <- quiet(map_species(sp, method=b,
+            output_format="id", verbose=FALSE)); if (is.null(x)) NA_character_ else
+                x[[1]] }, "")
+        message(sp, ": ", paste0(backends, " [", ids, "] ", vapply(m, nrow, 1L),
+                                 collapse=", "))
+        res <- list(universe=u, maps=m, ids=ids)
+        saveRDS(res, f)
+        res
+    })
+    names(maps) <- species_tab$common
+    saveRDS(list(maps=maps, gprofiler=gp_version[c("biomart","biomart_version",
+        "gprofiler_version")], date=Sys.time()), f_maps)
+}
+
+## gprofiler again, with the Ensembl gene IDs of all protein-coding genes of the
+## release that g:Profiler is built on (for the same_release chunk).
+f_ids <- file.path(raw_dir, "gprofiler_by_gene_id.rds")
+if (!file.exists(f_ids)) {
+    v <- gprofiler2::get_version_info()
+    if (v$biomart_version != releases[2]) stop("g:Profiler now uses Ensembl ",
+        v$biomart_version, ": change releases[2] and run the fetch chunk again")
+    by_id <- lapply(setNames(nm=main_species$common), function(s) {
+        q <- unique(fread(raw_file(paste0(s, "_genes"), releases[2]))[
+            gene_biotype == "protein_coding"]$ensembl_gene_id)
+        m <- map_raw(q, main_species[common == s]$species, "human", "gprofiler")
+        Sys.sleep(2)
+        message(s, ": ", length(q), " gene IDs")
+        list(genes=q, pairs=unique(m[!orthogene:::find_all_nas(ortholog_ensg),
+            .(input_gene, ortholog_gene=ortholog_ensg)]))
+    })
+    saveRDS(by_id, f_ids)
+}
+```
+
+```{r compare, eval=FALSE}
+mapped <- readRDS(file.path(raw_dir, "orthogene_maps.rds"))
+eg <- fread(file.path(raw_dir, "ensembl_genomes_human_homologs.csv"))
+if (any(eg$human_homologs)) stop("Ensembl Genomes now has human homologs: query them")
+
+## ---- Put all human genes on one nomenclature -----------------------------
+## Backends use human symbols of different ages (e.g. HomoloGene 2014-2019), so
+## a renamed gene would be miscounted as a disagreement. Pairs are therefore
+## compared after converting the human side to current symbols via its
+## Ensembl/Entrez ID. Comparisons on the symbols as returned are saved as well.
+hg <- fread(raw_file("human_genes", releases[1]))[external_gene_name != ""]
+id2sym <- setNames(hg$external_gene_name, hg$ensembl_gene_id)
+current <- unique(hg$external_gene_name)
+single <- function(d) d[, if (uniqueN(sym) == 1L) .(sym=sym[1]), by=key]
+syn <- fread(raw_file("human_syn", releases[1]))[external_synonym != "" &
+    ensembl_gene_id %in% hg$ensembl_gene_id]
+syn <- single(syn[!external_synonym %in% current,
+    .(key=external_synonym, sym=id2sym[ensembl_gene_id])])
+ent <- unique(fread(raw_file("human_entrez", releases[1]))[!is.na(entrezgene_id) &
+    ensembl_gene_id %in% hg$ensembl_gene_id,
+    .(key=as.character(entrezgene_id), sym=id2sym[ensembl_gene_id])])
+ent1 <- single(ent)
+harmonise <- function(m, id) {
+    k <- if (id == "ensembl") unname(id2sym[m$target_id]) else {
+        x <- ent1$sym[match(m$target_id, ent1$key)]
+        ok <- is.na(x) & paste(m$target_id, m$ortholog_gene) %in%
+            paste(ent$key, ent$sym)
+        x[ok] <- m$ortholog_gene[ok]; x }
+    i <- is.na(k) & m$ortholog_gene %in% current; k[i] <- m$ortholog_gene[i]
+    i <- is.na(k); k[i] <- syn$sym[match(m$ortholog_gene[i], syn$key)]
+    i <- is.na(k); k[i] <- m$ortholog_gene[i]
+    copy(m)[, human := k]
+}
+
+## ---- biomaRt result for a set of input symbols ---------------------------
+## aliases=FALSE: what getBM(filters="external_gene_name") gives.
+## aliases=TRUE:  the user also looks up unmatched names among Ensembl gene IDs
+##                and unambiguous synonyms (an extra step with biomaRt;
+##                g:Profiler does this itself).
+biomart_map <- function(s, release, genes, aliases=FALSE) {
+    h <- fread(raw_file(paste0(s, "_homologs"), release))
+    setnames(h, c("id","symbol","target_id","ortholog_gene","type"))
+    idx <- match_names(genes, h$symbol, h$id)
+    if (aliases) {
+        rest <- setdiff(genes, idx$input_gene)
+        a <- fread(raw_file(paste0(s, "_syn"), release), colClasses="character")
+        a <- match_names(rest, a$external_synonym, a$ensembl_gene_id)
+        a <- a[, if (.N == 1L) .(id=id), by=input_gene]
+        idx <- unique(rbind(idx, a, match_names(rest, h$id, h$id), fill=TRUE))
+    }
+    m <- merge(idx, h[target_id != ""], by="id", allow.cartesian=TRUE)
+    drop_na_pairs(m)[, .(input_gene, ortholog_gene, target_id, type)]
+}
+
+count_tool <- function(m, n_input) data.table(n_input=n_input,
+    n_mapped=uniqueN(m$input_gene),
+    pct_mapped=round(100 * uniqueN(m$input_gene) / n_input, 2),
+    n_pairs=uniqueN(m[, .(input_gene, ortholog_gene)]),
+    n_1to1=nrow(one2one(m)), status="ok")
+pid <- function(m) unique(paste(m$input_gene, m$human, sep="|"))
+
+coverage <- overlap <- only <- genes_only <- list()
+for (i in seq_len(nrow(species_tab))) {
+    s <- species_tab$common[i]; sp <- species_tab$species[i]
+    in_main <- !is.na(species_tab$dataset[i])
+    for (u in names(mapped$maps[[s]]$universe)) {
+        genes <- mapped$maps[[s]]$universe[[u]]; n <- length(genes)
+        id <- list(species=s, scientific_name=sp, universe=u)
+        og <- lapply(mapped$maps[[s]]$maps, function(m) m[input_gene %in% genes])
+        og <- lapply(setNames(names(og), names(og)), function(b)
+            harmonise(og[[b]], if (b == "homologene") "entrez" else "ensembl"))
+        a <- pick_all(og)
+        ## No mart offers human homologs for the species outside Ensembl main
+        ## (checked in the fetch chunk), so biomaRt has nothing to return there.
+        bm <- if (in_main) list(
+            "biomaRt (e116)"           = biomart_map(s, releases[1], genes),
+            "biomaRt (e116 + aliases)" = biomart_map(s, releases[1], genes, TRUE)) else
+            list("biomaRt (Ensembl Genomes)" = copy(no_pairs)[, type := character()])
+        bm <- lapply(bm, harmonise, id="ensembl")
+        ## -- coverage
+        cv <- rbindlist(c(lapply(og, count_tool, n),
+            list("orthogene all"=count_tool(a$pick, n),
+                 "orthogene union"=count_tool(a$union, n)),
+            lapply(bm, count_tool, n)), idcol="tool")
+        cv[tool %in% names(which(is.na(mapped$maps[[s]]$ids))),
+           status := "species not supported by backend"]
+        cv[tool == "biomaRt (Ensembl Genomes)",
+           status := "no human homologs offered, not queried"]
+        cv[, n_ensembl_one2one := NA_integer_]
+        if (in_main) for (b in names(bm)) cv[tool == b, n_ensembl_one2one :=
+            uniqueN(bm[[b]][type == "ortholog_one2one"]$input_gene)]
+        coverage[[length(coverage) + 1]] <- data.table(as.data.table(id), cv)
+        ## -- overlap of gene pairs
+        all_og <- c(og, list(union=rbindlist(og)))
+        if (in_main) for (b in names(bm)) for (o in names(all_og))
+            for (k in c("harmonised","as returned")) {
+            f <- if (k == "harmonised") pid else function(m)
+                unique(paste(m$input_gene, m$ortholog_gene, sep="|"))
+            x <- f(bm[[b]]); y <- f(all_og[[o]]); both <- length(intersect(x, y))
+            overlap[[length(overlap) + 1]] <- data.table(as.data.table(id),
+                biomart=b, orthogene=o, human_symbols=k, n_biomart=length(x),
+                n_orthogene=length(y), n_both=both, n_biomart_only=length(x) - both,
+                n_orthogene_only=length(y) - both,
+                jaccard=both / length(union(x, y)))
+        }
+        ## -- evidence per pair: source databases behind each orthogene backend.
+        ## babelgene lists its own sources, of which Ensembl (2022 data) is one.
+        ev <- rbindlist(list(
+            og$gprofiler[,  .(input_gene, human, src="Ensembl", backend="gprofiler")],
+            og$homologene[, .(input_gene, human, src="HomoloGene", backend="homologene")],
+            og$babelgene[, .(src=as.character(unlist(strsplit(support, "|", fixed=TRUE))),
+                backend="babelgene"), by=.(input_gene, human)]), use.names=TRUE)
+        ev <- ev[, .(n_backends=uniqueN(backend), n_sources=uniqueN(src),
+            n_non_ensembl=uniqueN(setdiff(src, "Ensembl")),
+            in_gprofiler="gprofiler" %in% backend, in_babelgene="babelgene" %in% backend,
+            babelgene_ensembl=any(src == "Ensembl" & backend == "babelgene")),
+            by=.(input_gene, human)]
+        gt <- if (in_main) fread(raw_file(paste0(s, "_genes"), releases[1])) else
+            data.table(external_gene_name=character())
+        for (b in names(bm)) {
+            bp <- pid(bm[[b]])
+            ev[, shared := paste(input_gene, human, sep="|") %in% bp]
+            ev[, reason := fifelse(shared, "shared",
+                if (!in_main) "species without human homologs" else
+                fifelse(input_gene %in% bm[[b]]$input_gene, "different human homolog",
+                fifelse(tolower(input_gene) %in% tolower(gt$external_gene_name),
+                    "no human homolog in Ensembl", "input name not found")))]
+            only[[length(only) + 1]] <- data.table(as.data.table(id), biomart=b,
+                ev[, .(n_pairs=.N, backends_ge2=sum(n_backends >= 2),
+                    sources_ge2=sum(n_sources >= 2),
+                    non_ensembl_ge1=sum(n_non_ensembl >= 1),
+                    non_ensembl_ge2=sum(n_non_ensembl >= 2),
+                    non_ensembl_ge3=sum(n_non_ensembl >= 3),
+                    non_ensembl_ge5=sum(n_non_ensembl >= 5),
+                    gprofiler_pairs=sum(in_gprofiler), babelgene_pairs=sum(in_babelgene),
+                    babelgene_lists_ensembl=sum(babelgene_ensembl)), by=.(class=reason)])
+            y <- unique(ev$input_gene); x <- unique(bm[[b]]$input_gene)
+            ## best-supported human homolog of every gene that biomaRt leaves unmapped
+            g_only <- ev[!input_gene %in% x, .(k=max(n_non_ensembl)), by=input_gene]
+            p_only <- unique(bm[[b]][!paste(input_gene, human, sep="|") %in%
+                paste(ev$input_gene, ev$human, sep="|"), .(input_gene, human, type)])
+            genes_only[[length(genes_only) + 1]] <- data.table(as.data.table(id),
+                biomart=b, n_input=n, genes_both=length(intersect(x, y)),
+                genes_biomart_only=length(setdiff(x, y)),
+                genes_orthogene_only=nrow(g_only),
+                genes_orthogene_only_ge2=g_only[, sum(k >= 2)],
+                genes_orthogene_only_ge3=g_only[, sum(k >= 3)],
+                genes_orthogene_only_ge5=g_only[, sum(k >= 5)],
+                genes_neither=n - length(union(x, y)),
+                biomart_only_pairs=uniqueN(p_only[, .(input_gene, human)]),
+                biomart_only_pairs_one2one=uniqueN(
+                    p_only[type == "ortholog_one2one", .(input_gene, human)]))
+        }
+    }
+}
+coverage <- rbindlist(coverage, fill=TRUE); overlap <- rbindlist(overlap)
+only <- rbindlist(only); genes_only <- rbindlist(genes_only)
+fwrite(coverage, "data/bench_biomart_coverage.csv.gz")
+fwrite(overlap, "data/bench_biomart_overlap.csv.gz")
+fwrite(only, "data/bench_biomart_support.csv.gz")
+fwrite(genes_only, "data/bench_biomart_genes.csv.gz")
+
+## Pooled totals: 12 species in Ensembl main, 8 species outside it
+main <- main_species$common
+pooled <- coverage[, .(n_species=.N, n_input=sum(n_input), n_mapped=sum(n_mapped),
+    pct_mapped=100 * sum(n_mapped) / sum(n_input), n_pairs=sum(n_pairs),
+    n_1to1=sum(n_1to1), pct_1to1=100 * sum(n_1to1) / sum(n_input)),
+    by=.(species_set=fifelse(species %in% main, "in Ensembl main", "not in Ensembl main"),
+         universe, tool)]
+fwrite(pooled, "data/bench_biomart_pooled.csv.gz")
+print(pooled, digits=4)
+
+## ---- Check: subsetting a precomputed map equals calling convert_orthologs() --
+set.seed(1)
+for (s in c("mouse","cow","worm")) for (b in c(backends, "all")) {
+    g <- sample(mapped$maps[[s]]$universe$homologene, 2000)
+    direct <- with_retry(function() convert_orthologs(g, method=b, gene_output="dict",
+        input_species=species_tab[common == s]$species, verbose=FALSE), b)
+    ours <- lapply(mapped$maps[[s]]$maps, function(m) m[input_gene %in% g])
+    ours <- one2one(if (b == "all") pick_all(ours)$pick else ours[[b]])
+    message(s, ", ", b, ": convert_orthologs() = ", length(direct), ", subset of map = ",
+        nrow(ours), ", identical = ", setequal(paste(names(direct), direct),
+            paste(ours$input_gene, ours$ortholog_gene)))
+}
+## Query log
+attempts <- rbindlist(lapply(releases, function(r)
+    fread(file.path(raw_dir, sprintf("attempt_log_e%d.csv", r)))), fill=TRUE)
+fwrite(attempts, "data/bench_biomart_attempts.csv.gz")
+```
+
+```{r same_release, eval=FALSE}
+## Is the gprofiler backend anything other than Ensembl? Same release, same input
+## (Ensembl IDs of all protein-coding genes), pairs compared by Ensembl gene ID on
+## both sides, so that gene names play no role. As a yardstick, the same comparison
+## between two releases of Ensembl itself.
+by_id <- readRDS(file.path(raw_dir, "gprofiler_by_gene_id.rds"))
+compare_ids <- function(x, y, n) {
+    p <- paste(x$input_gene, x$ortholog_gene); q <- paste(y$input_gene, y$ortholog_gene)
+    both <- length(intersect(p, q))
+    data.table(n_input=n, pairs_x=length(p), pairs_y=length(q), pairs_both=both,
+        pairs_x_only=length(p) - both, pairs_y_only=length(q) - both,
+        jaccard=both / length(union(p, q)), genes_x=uniqueN(x$input_gene),
+        genes_y=uniqueN(y$input_gene), n_1to1_x=nrow(one2one(x)),
+        n_1to1_y=nrow(one2one(y)),
+        n_1to1_both=nrow(merge(one2one(x), one2one(y),
+                               by=c("input_gene","ortholog_gene"))))
+}
+same_release <- rbindlist(lapply(names(by_id), function(s) {
+    g <- by_id[[s]]$genes
+    bm <- lapply(releases, function(r) unique(fread(raw_file(paste0(s, "_homologs"), r))[
+        hsapiens_homolog_ensembl_gene != "" & ensembl_gene_id %in% g,
+        .(input_gene=ensembl_gene_id, ortholog_gene=hsapiens_homolog_ensembl_gene)]))
+    data.table(species=s, rbind(
+        data.table(x="gprofiler (e114)", y="biomaRt (e114)",
+                   compare_ids(by_id[[s]]$pairs, bm[[2]], length(g))),
+        data.table(x="biomaRt (e116)", y="biomaRt (e114)",
+                   compare_ids(bm[[1]], bm[[2]], length(g)))))
+}))
+fwrite(same_release, "data/bench_biomart_same_release.csv.gz")
+print(same_release, digits=4)
+print(same_release[, lapply(.SD, sum), by=.(x, y), .SDcols=c("n_input","pairs_x",
+    "pairs_y","pairs_both","pairs_x_only","pairs_y_only","genes_x","genes_y",
+    "n_1to1_x","n_1to1_y","n_1to1_both")])
+```
+
+```{r msigdb, eval=FALSE}
+## Same gene sets and metric as 04_msigdb_native.Rmd: convert the human version
+## of a gene set to mouse, compare with the mouse version of the same set.
+## Mouse Reactome is itself inferred from human by homology, and most GO:BP
+## annotations are electronic or homology-based (see 04), so a third collection
+## keeps only GO:BP annotations with experimental evidence in both species.
+library(msigdbr)
+library(org.Hs.eg.db)
+library(org.Mm.eg.db)
+sets_of <- function(species, db, collection, sub, prefix) {
+    x <- msigdbr(species=species, db_species=db, collection=collection,
+                 subcollection=sub)
+    message(x$db_version[1], " ", sub)
+    lapply(split(x$gene_symbol, sub(prefix, "", x$gs_name)), unique)
+}
+native <- list(
+    Reactome=sets_of("Mus musculus", "MM", "M2", "CP:REACTOME", "^REACTOME_"),
+    "GO:BP"=sets_of("Mus musculus", "MM", "M5", "GO:BP", "^GOBP_"))
+human <- list(
+    Reactome=sets_of("Homo sapiens", "HS", "C2", "CP:REACTOME", "^REACTOME_"),
+    "GO:BP"=sets_of("Homo sapiens", "HS", "C5", "GO:BP", "^GOBP_"))
+shared <- Map(function(m, h) intersect(names(m), names(h)), native, human)
+
+experimental <- c("EXP","IDA","IPI","IMP","IGI","IEP","HTP","HDA","HMP","HGI","HEP")
+go_sets <- function(db) {
+    x <- as.data.table(quiet(AnnotationDbi::select(db,
+        keys=AnnotationDbi::keys(db, "ENTREZID"), columns=c("SYMBOL","GOALL"),
+        keytype="ENTREZID")))[ONTOLOGYALL == "BP" & !is.na(SYMBOL)]
+    f <- function(d) lapply(split(d$SYMBOL, d$GOALL), unique)
+    list(all=f(x), exp=f(x[EVIDENCEALL %in% experimental]))
+}
+go <- list(human=go_sets(org.Hs.eg.db), mouse=go_sets(org.Mm.eg.db))
+size_ok <- function(s) names(s)[lengths(s) >= 5 & lengths(s) <= 2000]
+exp_name <- "GO:BP (experimental)"
+shared[[exp_name]] <- Reduce(intersect, lapply(unlist(go, recursive=FALSE), size_ok))
+human[[exp_name]] <- go$human$exp; native[[exp_name]] <- go$mouse$exp
+print(lengths(shared))
+
+## Sets sampled for the first version of benchmark 04 (see 04_msigdb_native.Rmd)
+set.seed(42)
+v1 <- list(Reactome=sample(shared$Reactome, 200))
+v1[["GO:BP"]] <- sample(shared[["GO:BP"]], 300)
+sets <- rbindlist(lapply(names(shared), function(cc) data.table(collection=cc,
+    gene_set=shared[[cc]], in_v1_sample=shared[[cc]] %in% v1[[cc]])))
+
+f_h2m <- file.path(raw_dir, "orthogene_human2mouse.rds")
+all_human <- unique(unlist(Map(function(h, g) unlist(h[g]), human, shared)))
+if (!file.exists(f_h2m)) saveRDS(lapply(setNames(backends, backends), function(b)
+    map_backend(all_human, "human", "Mus musculus", b)), f_h2m)
+h2m <- readRDS(f_h2m)
+for (r in releases) {
+    h <- fread(raw_file("human2mouse_homologs", r))
+    setnames(h, c("id","symbol","target_id","ortholog_gene","type"))
+    h2m[[sprintf("biomaRt (e%d)", r)]] <- drop_na_pairs(merge(
+        match_names(all_human, h$symbol, h$id), h[target_id != ""], by="id",
+        allow.cartesian=TRUE))
+}
+h2m[["orthogene all"]] <- pick_all(h2m[backends])$pick
+h2m[["orthogene union"]] <- pick_all(h2m[backends])$union  # strict 1:1 below
+
+## Filtering for 1:1 happens within each gene set, as convert_orthologs() does.
+## Empty conversions score F1 = 0 and stay in the denominator.
+h2m_u <- lapply(h2m, function(m) {
+    m <- unique(m[, .(input_gene, ortholog_gene)]); setkey(m, input_gene); m })
+score <- rbindlist(lapply(names(h2m_u), function(tool) {
+    rbindlist(lapply(seq_len(nrow(sets)), function(i) {
+        cc <- sets$collection[i]; g <- sets$gene_set[i]
+        nat <- native[[cc]][[g]]
+        m <- h2m_u[[tool]][.(human[[cc]][[g]]), nomatch=NULL]
+        rbindlist(lapply(c("drop_both_species","keep_both_species"), function(st) {
+            x <- unique(if (st == "drop_both_species") one2one(m)$ortholog_gene
+                        else m$ortholog_gene)
+            ov <- length(intersect(x, nat))
+            data.table(collection=cc, gene_set=g,
+                in_v1_sample=sets$in_v1_sample[i], tool=tool, strategy=st,
+                n_human=length(human[[cc]][[g]]), n_native=length(nat),
+                n_converted=length(x), n_overlap=ov,
+                precision=if (length(x)) ov / length(x) else NA_real_,
+                recall=ov / length(nat), f1=2 * ov / (length(x) + length(nat)),
+                jaccard=ov / length(union(x, nat)))
+        }))
+    }))
+}))
+num <- c("precision","recall","f1","jaccard")
+fwrite(copy(score)[, (num) := lapply(.SD, round, 4), .SDcols=num],
+       "data/bench_biomart_msigdb.csv.gz")
+
+## Mean F1 with 95% bootstrap CI, and paired difference from biomaRt
+set.seed(1)
+boot_ci <- function(x, B=1000) quantile(replicate(B, mean(sample(x, replace=TRUE))),
+                                        c(.025, .975), names=FALSE)
+summarise_f1 <- function(d, ref_tool="biomaRt (e116)") {
+    ref <- d[tool == ref_tool, .(collection, strategy, gene_set, ref=f1)]
+    d <- merge(d, ref, by=c("collection","strategy","gene_set"))
+    d[, { ci <- boot_ci(f1); dci <- boot_ci(f1 - ref)
+          .(n_sets=.N, f1=mean(f1), f1_lo=ci[1], f1_hi=ci[2], f1_median=median(f1),
+            precision=mean(precision, na.rm=TRUE), recall=mean(recall),
+            n_empty=sum(n_converted == 0), diff_vs_biomart=mean(f1 - ref),
+            diff_lo=dci[1], diff_hi=dci[2], sets_better=sum(f1 > ref),
+            sets_equal=sum(f1 == ref), sets_worse=sum(f1 < ref)) },
+      by=.(collection, strategy, tool)]
+}
+f1_tab <- rbind(summarise_f1(score)[, gene_sets := "all shared"],
+                summarise_f1(score[in_v1_sample == TRUE])[, gene_sets := "v1 sample"])
+fwrite(f1_tab, "data/bench_biomart_msigdb_summary.csv.gz")
+print(f1_tab[strategy == "drop_both_species"], digits=3)
+
+## Check against convert_orthologs() called directly on a few gene sets
+set.seed(1)
+for (b in c(backends, "all")) for (i in sample(nrow(sets), 5)) {
+    g <- human[[sets$collection[i]]][[sets$gene_set[i]]]
+    d <- with_retry(function() convert_orthologs(g, input_species="human",
+        output_species="mouse", method=b, gene_output="dict", verbose=FALSE), b)
+    o <- one2one(h2m_u[[if (b == "all") "orthogene all" else b]][.(g), nomatch=NULL])
+    message(b, " | ", substr(sets$gene_set[i], 1, 40), ": direct ", length(d),
+        ", ours ", nrow(o), ", identical ", setequal(d, o$ortholog_gene))
+}
+```
+
+```{r species_coverage, eval=FALSE}
+## How many organisms can each tool map to or from human? Being listed as an
+## organism is not enough, so every organism that orthogene lists for g:Profiler
+## is queried once per direction (small queries, sent one at a time).
+##  - human -> organism: 100 human genes with homologs in mouse, fly and yeast.
+##  - organism -> human (if the first returned nothing; g:Orth is not symmetric):
+##    all genes of the organism annotated with three widespread GO terms.
+orgs <- as.data.table(all_species(method="gprofiler", verbose=FALSE))
+gorth_retry <- function(q, from, to) {
+    for (k in 1:3) {
+        r <- tryCatch(quiet(gprofiler2::gorth(q, source_organism=from,
+            target_organism=to, mthreshold=Inf, filter_na=FALSE)),
+            error=function(e) e)
+        ## An organism that g:Profiler no longer has is a result, not a failure
+        if (!inherits(r, "error") ||
+            grepl("Invalid organism", conditionMessage(r))) { Sys.sleep(0.4); return(r) }
+        Sys.sleep(5 * k)
+    }
+    stop("g:Profiler failed for ", from, " to ", to, ": ", conditionMessage(r))
+}
+err_msg <- function(r) if (inherits(r, "error"))
+    substr(gsub("[\r\n,]", " ", conditionMessage(r)), 1, 120) else ""
+f_from <- file.path(raw_dir, "gprofiler_human_homolog_sweep.csv")
+H <- lapply(c("mouse","fly","yeast"), function(s) unique(fread(raw_file(paste0(s,
+    "_homologs"), 114))[hsapiens_homolog_associated_gene_name != ""]$
+        hsapiens_homolog_associated_gene_name))
+set.seed(1); q <- sample(sort(Reduce(intersect, H)), 100)
+done <- if (file.exists(f_from)) fread(f_from)$id else character()
+for (id in setdiff(orgs$id, c(done, "hsapiens"))) {
+    r <- gorth_retry(q, "hsapiens", id)
+    n <- if (inherits(r, "error")) NA else if (is.null(r)) 0L else
+        uniqueN(r$input[!orthogene:::find_all_nas(r$ortholog_ensg)])
+    fwrite(data.table(id=id, scientific_name=orgs$scientific_name[match(id, orgs$id)],
+        n_query=100, n_with_homolog=n, error=err_msg(r)), f_from,
+        append=file.exists(f_from))
+}
+from_human <- fread(f_from)
+f_to <- file.path(raw_dir, "gprofiler_to_human_sweep.csv")
+done <- if (file.exists(f_to)) fread(f_to)$id else character()
+for (id in setdiff(from_human[n_with_homolog == 0]$id, done)) {
+    r <- gorth_retry(c("GO:0003735","GO:0006457","GO:0004672"), id, "hsapiens")
+    bad <- inherits(r, "error")
+    fwrite(data.table(id=id,
+        n_query=if (bad) NA else if (is.null(r)) 0L else
+            length(setdiff(unique(r$input_ensg), "N/A")),
+        n_with_homolog=if (bad) NA else if (is.null(r)) 0L else
+            uniqueN(r$input_ensg[!orthogene:::find_all_nas(r$ortholog_ensg)]),
+        error=err_msg(r)), f_to, append=file.exists(f_to))
+}
+to_human <- fread(f_to)
+stopifnot(from_human$error %in% "", grepl("^$|Invalid organism", to_human$error),
+          !anyNA(from_human$n_with_homolog))
+sp_cov <- merge(from_human[, .(id, scientific_name, from_human=n_with_homolog)],
+    to_human[, .(id, to_human_genes=n_query, to_human=n_with_homolog,
+                 to_human_error=error)], by="id", all.x=TRUE)
+## biomaRt: datasets per mart, and species with human homologs in Ensembl main
+f_bm <- file.path(raw_dir, "biomart_datasets.csv")
+if (!file.exists(f_bm)) {
+    eg_marts <- c("metazoa_mart","plants_mart","fungi_mart","protists_mart")
+    fwrite(rbindlist(c(list(data.table(mart="ensembl_main",
+        dataset=as.character(listDatasets(useEnsembl("genes"))$dataset))),
+        lapply(eg_marts, function(m) data.table(mart=m, dataset=as.character(
+            listDatasets(useEnsemblGenomes(m))$dataset))))), f_bm)
+}
+bm_ds <- fread(f_bm)
+bm_ds[, id := sub("_(eg_)?gene(_ensembl)?$", "", dataset)]
+f_bh <- file.path(raw_dir, "human_mart_homolog_species.rds")
+if (!file.exists(f_bh)) saveRDS(grep("_homolog_ensembl_gene$", listAttributes(
+    useEnsembl("genes", dataset="hsapiens_gene_ensembl"))$name, value=TRUE), f_bh)
+bm_h <- sub("_homolog_ensembl_gene", "", readRDS(f_bh))
+sp_cov <- merge(sp_cov[, in_orthogene_list := TRUE], bm_ds[, .(id=unique(id))][,
+    `:=`(biomart_dataset=TRUE, biomart_human_homologs=id %in% bm_h)],
+    by="id", all=TRUE)
+fwrite(sp_cov, "data/bench_biomart_species.csv.gz")
+print(bm_ds[, .N, by=mart]); print(uniqueN(bm_ds$id))
+print(sp_cov[in_orthogene_list == TRUE, .(organisms=.N,
+    from_human=sum(from_human > 0, na.rm=TRUE),
+    to_human_only=sum(from_human == 0 & to_human > 0, na.rm=TRUE),
+    neither=sum(from_human == 0 & to_human == 0, na.rm=TRUE),
+    untestable=sum(from_human == 0 & (is.na(to_human) | to_human_genes == 0)))])
+print(length(bm_h))
+```
+
+```{r timing, eval=FALSE}
+## Identical task for everyone: 1:1 human homologs for the same mouse symbols.
+## Package loading is excluded; connection time is included for biomaRt because
+## every session has to pay it. Each call runs in this R session.
+genes <- unique(quiet(all_genes(species="Mus musculus", method="homologene",
+                                verbose=FALSE))$Gene.Symbol)
+homolog_attrs <- c("ensembl_gene_id","external_gene_name",
+    "hsapiens_homolog_ensembl_gene","hsapiens_homolog_associated_gene_name",
+    "hsapiens_homolog_orthology_type")
+to_dict <- function(r) {
+    r <- as.data.table(r)[hsapiens_homolog_associated_gene_name != "", .(
+        id=ensembl_gene_id, symbol=external_gene_name,
+        ortholog_gene=hsapiens_homolog_associated_gene_name)]
+    nrow(one2one(merge(match_names(genes, r$symbol, r$id), r, by="id",
+                       allow.cartesian=TRUE)))
+}
+orthogene_task <- function(method) length(quiet(convert_orthologs(genes,
+    input_species="Mus musculus", output_species="human", method=method,
+    gene_output="dict", verbose=FALSE)))
+cache_tmp <- file.path(tempdir(), "biomart_cache"); dir.create(cache_tmp)
+Sys.setenv(BIOMART_CACHE=cache_tmp)
+connect_mouse <- function() useEnsembl("genes", dataset="mmusculus_gene_ensembl")
+tasks <- list(
+    "homologene"=function() orthogene_task("homologene"),
+    "babelgene (cached table)"=function() orthogene_task("babelgene"),
+    "babelgene (first use)"=function() {  # no cached species table yet
+        old <- Sys.getenv("R_USER_CACHE_DIR", NA)
+        Sys.setenv(R_USER_CACHE_DIR=tempfile("cache"))
+        on.exit(if (is.na(old)) Sys.unsetenv("R_USER_CACHE_DIR") else
+            Sys.setenv(R_USER_CACHE_DIR=old))
+        orthogene_task("babelgene") },
+    "gprofiler"=function() orthogene_task("gprofiler"),
+    "orthogene all"=function() orthogene_task("all"),
+    "biomaRt (whole genome)"=function() to_dict(getBM(homolog_attrs,
+        mart=connect_mouse(), useCache=FALSE)),
+    "biomaRt (filter by symbol)"=function() to_dict(getBM(homolog_attrs,
+        filters="external_gene_name", values=genes, mart=connect_mouse(),
+        useCache=FALSE)),
+    "biomaRt (repeat, local cache)"=function() to_dict(getBM(homolog_attrs,
+        mart=cached_mart)))
+cached_mart <- connect_mouse()
+invisible(getBM(homolog_attrs, mart=cached_mart))  # fill biomaRt's own cache
+invisible(orthogene_task("babelgene")); invisible(orthogene_task("homologene"))
+n_rep <- 5
+timing <- rbindlist(lapply(seq_len(n_rep), function(i) rbindlist(lapply(
+    names(tasks), function(k) {
+        ## getBM() leaves finished results in tempdir(); clear them
+        file.remove(list.files(tempdir(), "^biomaRt_tmp", full.names=TRUE))
+        t0 <- Sys.time()
+        n <- tryCatch(quiet(tasks[[k]]()), error=function(e) e)
+        el <- as.numeric(difftime(Sys.time(), t0, units="secs"))
+        ok <- !inherits(n, "error"); Sys.sleep(1)
+        data.table(task=k, rep=i, secs=round(el, 3), ok=ok,
+            n_input=length(genes), n_1to1=if (ok) n else NA_integer_,
+            error=if (ok) "" else substr(gsub("[\r\n]+", " ",
+                conditionMessage(n)), 1, 200), time=format(t0, "%F %T"))
+    }))))
+if (any(!timing$ok)) warning(sum(!timing$ok), " timed calls failed, see column error")
+fwrite(timing, "data/bench_biomart_timing.csv.gz")
+print(timing[, .(median=median(secs), min=min(secs), max=max(secs), ok=sum(ok),
+                 n=.N, n_1to1=n_1to1[1]), by=task])
+```
+
+```{r plot, eval=FALSE}
+library(data.table)
+library(ggplot2)
+library(patchwork)
+
+tool_cols <- c("biomaRt"="#C0392B", "gprofiler"="#F5A623", "homologene"="#4A3B8F",
+               "babelgene"="#87CEEB", "all (consensus)"="#8C8C8C")
+tool_shapes <- c(18, 16, 15, 17, 1); names(tool_shapes) <- names(tool_cols)
+nice_tool <- function(x) fcase(
+    x %in% c("biomaRt (e116)","biomaRt (Ensembl Genomes)"), "biomaRt",
+    x == "orthogene all", "all (consensus)", default=x)
+universe_lab <- c(homologene="HomoloGene symbols",
+                  ensembl="Ensembl protein-coding symbols")
+base <- theme_minimal(base_size=10) +
+    theme(panel.grid.minor=element_blank(), plot.title=element_text(size=11),
+          plot.title.position="plot", strip.text=element_text(size=9))
+
+## a: share of input genes with a human homolog, 20 species
+cv <- fread("data/bench_biomart_coverage.csv.gz")[tool %in% c("gprofiler",
+    "homologene","babelgene","orthogene all","biomaRt (e116)",
+    "biomaRt (Ensembl Genomes)")]
+cv[, tool := factor(nice_tool(tool), names(tool_cols))]
+sp_order <- unique(cv$scientific_name)
+cv[, sp := factor(scientific_name, rev(sp_order),
+    rev(sub("Xenopus (Silurana)", "Xenopus", sub("Canis lupus", "Canis l.",
+        sp_order, fixed=TRUE), fixed=TRUE)))]
+pa <- ggplot(cv, aes(pct_mapped, sp, colour=tool, shape=tool)) +
+    geom_point(size=2.4, stroke=0.9, alpha=0.9) +
+    facet_wrap(~factor(universe_lab[universe], universe_lab)) +
+    scale_colour_manual(values=tool_cols, name=NULL) +
+    scale_shape_manual(values=tool_shapes, name=NULL) +
+    scale_x_continuous(limits=c(0, 100)) +
+    geom_text(data=data.table(universe="ensembl", pct_mapped=50, sp="Arabidopsis thaliana"),
+              label="Not in Ensembl main;\nno human homologs in\nEnsembl Genomes BioMart",
+              inherit.aes=FALSE, aes(pct_mapped, sp), size=3, colour="grey40",
+              vjust=1) +
+    labs(x="Input genes with a human homolog (%)", y=NULL,
+         title="Coverage across 20 species, by input gene list") +
+    base + theme(legend.position="bottom",
+                 axis.text.y=element_text(face="italic"))
+
+## b: gene pairs shared with biomaRt, 12 species
+ov <- fread("data/bench_biomart_overlap.csv.gz")[biomart == "biomaRt (e116)" &
+    human_symbols == "harmonised" & orthogene %in% c("gprofiler","homologene",
+    "babelgene","union")]
+ov <- melt(ov[, .("biomaRt only"=sum(n_biomart_only), "both"=sum(n_both),
+    "orthogene only"=sum(n_orthogene_only)), by=.(universe, orthogene)],
+    id.vars=c("universe","orthogene"))
+ov[, orthogene := factor(orthogene, rev(c("gprofiler","homologene","babelgene","union")),
+    rev(c("gprofiler","homologene","babelgene","any backend")))]
+ov[, variable := factor(variable, c("orthogene only","both","biomaRt only"))]
+pb <- ggplot(ov, aes(value / 1e3, orthogene, fill=variable)) +
+    geom_col(width=0.7, colour="white", linewidth=0.5) +
+    geom_text(aes(label=ifelse(value > 18e3, round(value / 1e3), "")),
+              position=position_stack(vjust=0.5), size=2.8,
+              colour="grey10") +
+    facet_wrap(~factor(universe_lab[universe], universe_lab)) +
+    scale_fill_manual(values=c("biomaRt only"="#E39A91", "both"="#D9D9D9",
+        "orthogene only"="#9CC9B0"), breaks=c("biomaRt only","both",
+        "orthogene only"), name=NULL) +
+    labs(x="Gene-human homolog pairs (thousands)", y=NULL,
+         title="Agreement with biomaRt (12 species)") +
+    base + theme(legend.position="bottom")
+
+## c: evidence from databases other than Ensembl
+su <- fread("data/bench_biomart_support.csv.gz")[biomart == "biomaRt (e116)"]
+su <- su[, lapply(.SD, sum), by=.(universe, class=fifelse(class == "shared",
+    "also in biomaRt", "orthogene only")), .SDcols=c("n_pairs","non_ensembl_ge1",
+    "non_ensembl_ge2","non_ensembl_ge3","non_ensembl_ge5")]
+su <- su[, .(universe, class, n_pairs, "0"=n_pairs - non_ensembl_ge1,
+    "1"=non_ensembl_ge1 - non_ensembl_ge2, "2"=non_ensembl_ge2 - non_ensembl_ge3,
+    "3-4"=non_ensembl_ge3 - non_ensembl_ge5, "5 or more"=non_ensembl_ge5)]
+su <- melt(su, id.vars=c("universe","class","n_pairs"))
+su[, pct := 100 * value / n_pairs]
+su[, lab := paste0(class, "\n(n = ", format(n_pairs, big.mark=",", trim=TRUE), ")")]
+pc <- ggplot(su, aes(pct, lab, fill=factor(variable, rev(levels(variable))))) +
+    geom_col(width=0.7, colour="white", linewidth=0.5) +
+    geom_text(aes(label=ifelse(pct > 7, round(pct), ""),
+        colour=variable %in% c("3-4","5 or more"),
+        group=factor(variable, rev(levels(variable)))), show.legend=FALSE,
+        position=position_stack(vjust=0.5), size=2.8) +
+    facet_wrap(~factor(universe_lab[universe], universe_lab), scales="free_y") +
+    scale_colour_manual(values=c("FALSE"="grey10", "TRUE"="white")) +
+    scale_fill_manual(values=c("0"="#E6EEF0", "1"="#B5CDD3", "2"="#7FA9B3",
+        "3-4"="#437C89", "5 or more"="#174E5A"), breaks=c("0","1","2","3-4",
+        "5 or more"), name="Non-Ensembl databases") +
+    labs(x="Pairs returned by orthogene (%)", y=NULL,
+         title="Databases other than Ensembl supporting each pair") +
+    base + theme(legend.position="bottom")
+
+## d: MSigDB / GO gene sets
+f1 <- fread("data/bench_biomart_msigdb_summary.csv.gz")[gene_sets == "all shared" &
+    strategy == "drop_both_species" & tool != "biomaRt (e114)"]
+f1[, tool := factor(nice_tool(tool), rev(names(tool_cols)))]
+f1[, lab := paste0(collection, "\n(", format(n_sets, big.mark=",", trim=TRUE),
+                   " gene sets)")]
+pd <- ggplot(f1, aes(f1, tool, colour=tool, shape=tool)) +
+    geom_errorbar(aes(xmin=f1_lo, xmax=f1_hi), width=0, linewidth=0.8,
+                  orientation="y") +
+    geom_point(size=2.6, stroke=0.9) +
+    geom_text(aes(label=sprintf("%.3f", f1)), colour="grey20", size=2.8, vjust=-1) +
+    facet_wrap(~factor(lab, unique(lab)), scales="free_x") +
+    scale_colour_manual(values=tool_cols, guide="none") +
+    scale_shape_manual(values=tool_shapes, guide="none") +
+    scale_x_continuous(expand=expansion(mult=0.2), n.breaks=3) +
+    labs(x="Mean F1, human sets converted to mouse (1:1 orthologs, 95% CI)", y=NULL,
+         title="Recovery of mouse gene sets") + base +
+    theme(panel.spacing.x=unit(1.2, "lines"))
+
+## e: timing
+tm <- fread("data/bench_biomart_timing.csv.gz")[ok == TRUE]
+tm[, col := fcase(grepl("biomaRt", task), "biomaRt", grepl("babelgene", task),
+    "babelgene", task == "orthogene all", "all (consensus)", default=task)]
+tm[, lab := sub("orthogene all", "all (consensus)", task)]
+md <- tm[, .(secs=median(secs)), by=.(lab, col)][order(-secs)]
+tm[, lab := factor(lab, md$lab)]; md[, lab := factor(lab, md$lab)]
+pe <- ggplot(tm, aes(secs, lab, colour=col)) +
+    geom_point(size=1.8, alpha=0.6) +
+    geom_point(data=md, shape=124, size=5) +
+    geom_text(data=md, aes(label=paste0(signif(secs, 2), " s")), colour="grey20",
+              size=2.8, vjust=-1) +
+    scale_colour_manual(values=tool_cols, guide="none") +
+    scale_x_log10(labels=function(x) format(x, scientific=FALSE, trim=TRUE,
+                                            drop0trailing=TRUE)) +
+    scale_y_discrete(expand=expansion(add=c(0.5, 0.9))) +
+    labs(x="Seconds (log scale)", y=NULL,
+         title="Runtime: all mouse genes to human") + base
+
+right <- pb / pc
+fig <- (pa | right) / (pd | pe) +
+    plot_layout(heights=c(1.5, 1)) + plot_annotation(tag_levels="a")
+ggsave("../figures/fig_biomart_comparison.pdf", fig, width=13, height=11)
+```

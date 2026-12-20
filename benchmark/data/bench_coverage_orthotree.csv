@@ -1,0 +1,21 @@
+species,babelgene_genes,human_genes,n_11,pct_human,uuid,silhouette_credit,silhouette_license
+homo sapiens,20206,20206,20206,100,f36c3c31-8b66-4413-a39f-a2b2b422e7ff,T. Michael Keesey,CC0 1.0
+pan troglodytes,18727,20206,17576,86.98,34f93016-ee49-428c-8504-c7c4739232bc,Kai R. Caspar,CC BY 3.0
+macaca mulatta,18149,20206,16459,81.46,4e9c5666-79cc-4766-a7d3-d547514b0d77,Matthew Schmitz,CC0 1.0
+canis lupus familiaris,17235,20206,16233,80.34,6f3ebbc6-be53-4216-b45b-946f7984669b,Margot Michaud,CC0 1.0
+equus caballus,17663,20206,16141,79.88,85d95128-912c-427a-9542-138e1dbf5651,Mercedes Yrayzoz (vectorized by T. Michael Keesey),CC BY 3.0
+bos taurus,18319,20206,16078,79.57,dc5c561e-e030-444d-ba22-3d427b60e58a,DFoidl (modified by T. Michael Keesey),CC BY-SA 3.0
+rattus norvegicus,18818,20206,15769,78.04,6b8ecf3f-a5c2-4ca4-adbc-1c7280c380d4,Arcadia Science,CC0 1.0
+sus scrofa,17310,20206,15685,77.63,14a64a2f-166e-4bb4-b108-adc085cbcb7a,Gabriela Palomo-Munoz,CC BY 4.0
+felis catus,16200,20206,15596,77.18,cc22d71c-a014-41a9-aaf1-5f2cffad6121,Ferran Sayol,CC0 1.0
+mus musculus,20075,20206,15314,75.79,36dc0476-ae7d-49ed-85c4-220139930bfc,Cagri CEVRIM,CC0 1.0
+monodelphis domestica,14856,20206,12960,64.14,3ed532bc-878f-42dc-9043-c4d4a2aa468c,"Phil Myers (original), João Pedro Fernandes Moutinho (tracing)",CC BY-NC-SA 3.0
+gallus gallus,13344,20206,12525,61.99,aa7030d7-9e7b-4216-98d8-1d5dbe9a51be,Edwin Price,CC BY 4.0
+ornithorhynchus anatinus,13307,20206,12255,60.65,3ca524e8-74c5-45ad-a267-9f599ab7d751,Margot Michaud,CC0 1.0
+anolis carolinensis,12696,20206,10771,53.31,0f1f41e3-8f10-489f-9cbb-7ce8f8a6653e,Arcadia Science,CC0 1.0
+xenopus tropicalis,15095,20206,10458,51.76,7e9286b9-0e49-46c2-88f6-218291fb06a4,Soledad Miranda-Rottmann,CC BY 3.0
+danio rerio,19781,20206,7860,38.9,587ac038-c69e-4f3e-a7a8-8bb0e538fa5b,Arcadia Science,CC0 1.0
+drosophila melanogaster,8471,20206,3276,16.21,31aba24a-a797-42bb-9601-5227d0dc8f75,Jonathan Wells,CC0 1.0
+caenorhabditis elegans,7719,20206,2694,13.33,ec9e9684-3730-48a0-b0e5-d1c30d6c842c,Arcadia Science,CC0 1.0
+schizosaccharomyces pombe,3034,20206,1681,8.32,9c687278-9175-4c56-a3de-997b23ff6fd8,Arcadia Science,CC0 1.0
+saccharomyces cerevisiae,2915,20206,1540,7.62,347bc4ab-c1e0-4313-9ea1-939c2ad71232,Wayne Decatur,CC0 1.0

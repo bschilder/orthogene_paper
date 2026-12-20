@@ -1,0 +1,427 @@
+---
+title: "05: GSEABenchmarkeR round-trip analysis"
+output: rmarkdown::html_vignette
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=TRUE, warning=FALSE)
+```
+
+Human -> mouse -> human conversion of the top differentially expressed genes
+from 42 disease datasets (`GSEABenchmarkeR`, "geo2kegg"), followed by KEGG
+enrichment.
+
+* **Input genes**: probes are ranked by absolute log2 fold-change (disease vs
+  control; the data are on the log2 scale), converted to HGNC symbols with
+  `gconvert()` (first symbol per probe), and the first 500 *unique genes* are
+  kept.
+* **Combinations**: 3 backends x 2 non-1:1 strategies + the consensus
+  (`method="all"`, `drop_both_species`) + a **no-conversion baseline** (the
+  original human genes). All 42 datasets are run for all 8.
+* **Retention**: the share of the 500 input genes that come back. Outputs that
+  were not in the input (paralogs picked up by `keep_both_species`) are counted
+  separately, so retention cannot exceed 100%.
+* **Ground truth**: the target KEGG pathway stored with each dataset. COPD
+  (2 datasets) and ovarian cancer (2) have no human KEGG pathway, which leaves
+  38 datasets. A target that is not returned (no query gene in the pathway)
+  counts as a failure and is never dropped.
+
+Run from `benchmark`. Chunks must be run in order.
+
+```{r run, eval=FALSE}
+source("load_orthogene.R")
+library(GSEABenchmarkeR)
+library(Biobase)
+library(gprofiler2)
+library(data.table)
+
+## gprofiler2 sets no timeout, so a stalled request would hang for ever
+assign("rcurl_opts",
+       c(as.list(gprofiler2:::gp_globals$rcurl_opts), timeout=120),
+       envir=gprofiler2:::gp_globals)
+
+## Retry with backoff, then stop. Failures are never dropped silently.
+with_retry <- function(f, tries=5) {
+    for (k in seq_len(tries)) {
+        res <- tryCatch(f(), error=function(e) e)
+        if (!inherits(res, "error")) return(res)
+        message("Attempt ", k, " failed: ", conditionMessage(res))
+        Sys.sleep(5 * 2^(k - 1))
+    }
+    stop("Request failed after ", tries, " attempts")
+}
+
+#### 1. Top 500 differentially expressed genes per dataset ####
+eset_list <- loadEData("geo2kegg", nr.datasets=42)
+n_top <- 500
+
+get_top_genes <- function(eset) {
+    expr <- exprs(eset)
+    group <- as.character(eset$Group)
+    lfc <- rowMeans(expr[, group=="d", drop=FALSE]) -
+        rowMeans(expr[, group=="c", drop=FALSE])
+    probes <- names(sort(abs(lfc), decreasing=TRUE))[seq_len(2000)]
+    array_ns <- c(hgu133a="AFFY_HG_U133A",
+                  hgu133plus2="AFFY_HG_U133_PLUS_2")[[annotation(eset)]]
+    conv <- with_retry(function() {
+        gconvert(probes, organism="hsapiens", target="HGNC",
+                 numeric_ns=array_ns, mthreshold=Inf, filter_na=TRUE)
+    })
+    Sys.sleep(1)
+    conv <- as.data.table(conv)[order(match(input, probes))]
+    conv <- conv[!is.na(name) & name != "nan"]
+    genes <- unique(conv[!duplicated(input), name])
+    stopifnot(length(genes) >= n_top)
+    genes[seq_len(n_top)]
+}
+input_genes <- lapply(eset_list, get_top_genes)
+
+#### 2. Curated target pathway per dataset ####
+## Four diseases are given as free text but have a KEGG pathway of that name.
+text_to_kegg <- c("Diabetes Mellitus Type2"="04930",
+                  "Parkinson disease"="05012",
+                  "Pancreatic Neoplasms"="05212",
+                  "Lupus Erythematosus Systemic"="05322")
+targets <- rbindlist(lapply(names(eset_list), function(d) {
+    info <- notes(eset_list[[d]])
+    id <- info$targetGeneSets
+    if (id %in% names(text_to_kegg)) id <- text_to_kegg[[id]]
+    data.table(dataset=d, disease=info$disease,
+               target_id=if (grepl("^[0-9]{5}$", id)) paste0("KEGG:", id)
+                         else NA_character_)
+}))
+
+#### 3. Map the union of all genes once per direction and method ####
+## Mapping is per gene, so this equals mapping each dataset separately.
+map_union <- function(genes, from, to, method) {
+    gene_map <- with_retry(function() {
+        if (method=="consensus") {
+            m <- map_orthologs_multi(genes, input_species=from,
+                                     output_species=to, verbose=FALSE)
+            stopifnot(all(c("gprofiler","homologene","babelgene") %in%
+                              unlist(strsplit(m$methods, ";"))))
+            ## As in convert_orthologs(method="all"):
+            ## keep the best-supported homolog per gene
+            m <- m[order(-m$n_methods), ]
+            m[!duplicated(m$input_gene), c("input_gene", "ortholog_gene")]
+        } else {
+            map_orthologs(genes, input_species=from, output_species=to,
+                          method=method, verbose=FALSE)
+        }
+    })
+    ## Drop NA, "", "N/A"
+    as.data.table(orthogene:::drop_nonorth_genes(gene_map, verbose=FALSE))
+}
+apply_map <- function(genes, gene_map, strategy) {
+    ## Subset to the query first, then resolve non-1:1 genes
+    sub <- gene_map[input_gene %in% genes]
+    orthogene:::drop_non121(sub, non121_strategy=strategy,
+                            verbose=FALSE)$ortholog_gene
+}
+
+combos <- rbind(
+    CJ(method=c("gprofiler","homologene","babelgene"),
+       strategy=c("drop_both_species","keep_both_species"), sorted=FALSE),
+    data.table(method="consensus", strategy="drop_both_species"))
+combos[, label := fifelse(method=="consensus", "consensus (dbs)",
+                          paste0(method, " (", strategy, ")"))]
+
+all_human <- unique(unlist(input_genes))
+maps <- sapply(unique(combos$method), function(m) {
+    forward <- map_union(all_human, "human", "mouse", m)
+    back <- map_union(unique(forward$ortholog_gene), "mouse", "human", m)
+    list(forward=forward, back=back)
+}, simplify=FALSE)
+
+## keep_both_species can return the same mouse gene several times. The return
+## leg must be given unique genes: convert_orthologs() stops with "duplicate
+## row.names" otherwise.
+roundtrip <- function(genes, method, strategy) {
+    mouse <- apply_map(genes, maps[[method]]$forward, strategy)
+    apply_map(unique(mouse), maps[[method]]$back, strategy)
+}
+
+#### 4. Check against convert_orthologs() on a sample ####
+check_sets <- names(input_genes)[c(1, 20, 41)]
+for (i in seq_len(nrow(combos))) for (d in check_sets) {
+    conv <- function(g, from, to) with_retry(function() {
+        unname(convert_orthologs(g, input_species=from, output_species=to,
+            method=if (combos$method[i]=="consensus") "all" else
+                combos$method[i],
+            non121_strategy=combos$strategy[i], gene_output="dict",
+            verbose=FALSE))
+    })
+    direct <- conv(unique(conv(input_genes[[d]], "human", "mouse")),
+                   "mouse", "human")
+    ours <- roundtrip(input_genes[[d]], combos$method[i], combos$strategy[i])
+    stopifnot(identical(sort(direct), sort(ours)))
+}
+message("Round trips equal convert_orthologs() in all ",
+        nrow(combos) * length(check_sets), " checks")
+
+#### 5. KEGG enrichment, batched (each query is corrected separately) ####
+enrich_kegg <- function(gene_sets, batch_size=7) {
+    batches <- split(names(gene_sets),
+                     ceiling(seq_along(gene_sets) / batch_size))
+    rbindlist(lapply(batches, function(b) {
+        res <- with_retry(function() {
+            gost(query=gene_sets[b], organism="hsapiens", sources="KEGG",
+                 significant=FALSE, correction_method="fdr")
+        })
+        Sys.sleep(1)
+        as.data.table(res$result)[, .(dataset=query, term_id, term_name,
+            p_value, term_size, query_size, intersection_size)]
+    }))
+}
+
+combos <- rbind(combos, data.table(method="none", strategy="none",
+                                   label="no conversion"))
+rt <- rbindlist(lapply(seq_len(nrow(combos)), function(i) {
+    out <- lapply(input_genes, function(g) {
+        if (combos$method[i]=="none") g else
+            roundtrip(g, combos$method[i], combos$strategy[i])
+    })
+    counts <- rbindlist(lapply(names(out), function(d) data.table(
+        dataset=d, n_input=length(input_genes[[d]]),
+        n_roundtrip=length(out[[d]]),              # rows, as in the old data
+        n_unique=uniqueN(out[[d]]),
+        n_recovered=length(intersect(out[[d]], input_genes[[d]])),
+        n_extra=length(setdiff(out[[d]], input_genes[[d]])))))
+    res <- enrich_kegg(lapply(out, unique))
+    ## Left join: a dataset without any result would stay as an NA row
+    res <- merge(counts, res, by="dataset", all.x=TRUE)
+    message(combos$label[i], ": ", uniqueN(res[!is.na(term_id)]$dataset),
+            " of ", length(input_genes), " datasets enriched")
+    cbind(combos[i], res)
+}))
+rt <- merge(rt, targets, by="dataset", sort=FALSE)
+rt[, is_target := !is.na(target_id) & term_id==target_id]
+version_info <- get_version_info("hsapiens")
+rt[, gprofiler_version := version_info$gprofiler_version]
+setcolorder(rt, c("term_id", "term_name", "p_value", "method", "strategy",
+                  "label", "dataset", "n_input", "n_roundtrip"))
+setorder(rt, label, dataset, p_value)
+fwrite(rt, "data/bench_gsea_roundtrip.csv.gz")
+```
+
+The default `homologene` table is older than the updated one that the
+`homologene` package also ships. How many genes survive the round trip with each?
+
+```{r homologene_table, eval=FALSE}
+## Needs the objects from chunk `run`.
+map_table <- function(genes, from, to, db) as.data.table(
+    orthogene:::drop_nonorth_genes(map_orthologs(
+        genes, input_species=from, output_species=to, method="homologene",
+        db=db, verbose=FALSE), verbose=FALSE))
+tables <- list("homologeneData (default)"=homologene::homologeneData,
+               "homologeneData2 (updated)"=homologene::homologeneData2)
+retention <- rbindlist(lapply(names(tables), function(t) {
+    forward <- map_table(all_human, "human", "mouse", tables[[t]])
+    back <- map_table(unique(forward$ortholog_gene), "mouse", "human", tables[[t]])
+    kept <- vapply(input_genes, function(g) {
+        out <- apply_map(unique(apply_map(g, forward, "drop_both_species")),
+                         back, "drop_both_species")
+        100 * length(intersect(out, g)) / length(g)
+    }, numeric(1))
+    data.table(setting=t, value=mean(kept), n=length(kept))
+}))
+print(retention)
+## The default table must reproduce the main result
+stopifnot(all.equal(retention$value[1], rt[
+    method=="homologene" & strategy=="drop_both_species",
+    .(v=100 * n_recovered[1] / n_input[1]), by=dataset][, mean(v)]))
+
+#### Save: replace these rows, keep those of the other benchmarks ####
+save_sensitivity <- function(x, file="data/bench_sensitivity.csv") {
+    x <- x[, .(analysis, benchmark, backend, setting, value=round(value, 4),
+               n=as.integer(n))]
+    key <- c("analysis", "benchmark", "backend", "setting")
+    stopifnot(!anyDuplicated(x, by=key), !anyNA(x))
+    if (file.exists(file)) x <- rbind(fread(file)[!x, on=key], x)
+    fwrite(x[order(analysis, benchmark, backend, setting)], file)
+}
+save_sensitivity(retention[, .(analysis="homologene_table", backend="homologene",
+    benchmark="05 round trip: genes retained (%), drop_both", setting, value, n)])
+```
+
+Paired statistics. Every combination has the same 42 datasets (38 for the
+target pathway), so each comparison is paired by dataset.
+
+"Signal strength" is the `-log10(p)` of the most significant KEGG term. It is
+**not** a measure of quality by itself: it changes with the number of genes
+in the query, and adding paralogs can increase it. The relevant question is how
+close the result is to the one obtained without conversion, so agreement with
+the baseline is reported too.
+
+```{r stats, eval=FALSE}
+library(data.table)
+## Datasets without a target pathway have a blank target_id
+rt <- fread("data/bench_gsea_roundtrip.csv.gz", na.strings=c("", "NA"))
+n_kegg <- uniqueN(rt$term_id, na.rm=TRUE)
+all_terms <- unique(rt[!is.na(term_id), term_id])
+
+#### One row per combination and dataset ####
+rt[, term_rank := frank(p_value, ties.method="min"), by=.(label, dataset)]
+per_ds <- rt[, .(
+    signal=-log10(min(p_value)), n_sig=sum(p_value < 0.05),
+    top_term=term_name[which.min(p_value)], query_size=query_size[1],
+    n_roundtrip=n_roundtrip[1], n_unique=n_unique[1],
+    recovered=100 * n_recovered[1] / n_input[1],
+    rows_pct=100 * n_roundtrip[1] / n_input[1],
+    extra_pct=100 * n_extra[1] / n_input[1],
+    has_target=!is.na(target_id[1]), target_found=any(is_target),
+    ## Not returned = no overlap = ranked last
+    target_rank=if (any(is_target)) as.numeric(term_rank[is_target]) else
+        as.numeric(n_kegg),
+    target_nlp=if (any(is_target)) -log10(p_value[is_target]) else 0
+), by=.(label, method, strategy, dataset)]
+per_ds[has_target==FALSE, c("target_rank", "target_nlp") := NA]
+
+#### Agreement with the no-conversion baseline ####
+nlp <- dcast(rt, dataset + term_id ~ label, fill=0,
+             value.var="p_value", fun.aggregate=function(p) -log10(p[1]))
+agreement <- rbindlist(lapply(setdiff(unique(rt$label), "no conversion"),
+    function(l) nlp[, {
+        x <- get(l); b <- `no conversion`; cut <- -log10(0.05)
+        top <- function(v) term_id[order(-v)][1:10]
+        .(label=l, rho=cor(x, b, method="spearman"),
+          top10_shared=length(intersect(top(x), top(b))),
+          sig_base=sum(b > cut), sig_kept=sum(b > cut & x > cut),
+          sig_new=sum(x > cut & b <= cut),
+          abs_error=abs(max(x) - max(b)))
+    }, by=dataset]))
+per_ds <- merge(per_ds, agreement, by=c("label", "dataset"), all.x=TRUE)
+
+summary05 <- per_ds[, .(n=.N, signal=mean(signal), signal_med=median(signal),
+    recovered=mean(recovered), rows_pct=mean(rows_pct),
+    extra_pct=mean(extra_pct), query_size=mean(query_size),
+    n_target=sum(has_target), target_found=sum(target_found),
+    target_sig=sum(target_nlp > -log10(0.05), na.rm=TRUE),
+    rank_mean=mean(target_rank, na.rm=TRUE),
+    rank_med=median(target_rank, na.rm=TRUE),
+    top10=sum(target_rank <= 10, na.rm=TRUE),
+    top30=sum(target_rank <= 30, na.rm=TRUE),
+    rho_base=mean(rho), top10_shared=mean(top10_shared),
+    sig_kept=sum(sig_kept) / sum(sig_base), sig_new=mean(sig_new),
+    abs_error=mean(abs_error)), by=label]
+print(summary05)
+cat("Significant terms without conversion, summed over datasets:",
+    agreement[label==label[1], sum(sig_base)], "\n")
+
+#### Paired Wilcoxon signed-rank tests (Holm-adjusted within metric) ####
+dbs <- c("gprofiler (drop_both_species)", "homologene (drop_both_species)",
+         "babelgene (drop_both_species)")
+kbs <- sub("drop", "keep", dbs)
+pairs <- rbind(t(combn(dbs, 2)), t(combn(kbs, 2)), cbind(dbs, kbs),
+               cbind("consensus (dbs)", dbs),
+               cbind(c(dbs, kbs, "consensus (dbs)"), "no conversion"))
+paired05 <- rbindlist(lapply(c("signal", "recovered", "target_rank",
+    "target_nlp", "rho", "abs_error"), function(metric) {
+    res <- rbindlist(lapply(seq_len(nrow(pairs)), function(i) {
+        w <- merge(per_ds[label==pairs[i, 1], .(dataset, x=get(metric))],
+                   per_ds[label==pairs[i, 2], .(dataset, y=get(metric))],
+                   by="dataset")[!is.na(x) & !is.na(y)]
+        if (!nrow(w)) return(NULL)
+        d <- w$x - w$y
+        data.table(metric, a=pairs[i, 1], b=pairs[i, 2], n=nrow(w),
+            mean_a=mean(w$x), mean_b=mean(w$y), median_diff=median(d),
+            a_higher=sum(d > 0), b_higher=sum(d < 0), tied=sum(d==0),
+            p=wilcox.test(w$x, w$y, paired=TRUE, exact=FALSE)$p.value)
+    }))
+    res[, p_holm := p.adjust(p, "holm")]
+}))
+print(paired05[, lapply(.SD, function(v) {
+    if (is.numeric(v)) signif(v, 3) else v})], nrows=200)
+
+## Omnibus test over the three backends (drop_both_species)
+friedman05 <- sapply(c("signal", "recovered", "target_rank", "rho"),
+    function(metric) {
+        w <- dcast(per_ds[label %in% dbs], dataset ~ label, value.var=metric)
+        friedman.test(as.matrix(na.omit(w)[, -1]))$p.value
+    })
+print(friedman05)
+
+## Does signal follow the number of genes rather than quality?
+d <- merge(per_ds, per_ds[label=="no conversion",
+    .(dataset, base_signal=signal, base_size=query_size)], by="dataset")
+d <- d[label != "no conversion"]
+print(d[, .(rho_dsignal_dsize=cor(signal - base_signal,
+        query_size - base_size, method="spearman"),
+    n=.N, above_baseline=sum(signal > base_signal)), by=strategy])
+```
+
+```{r plot, eval=FALSE}
+library(data.table)
+library(ggplot2)
+library(patchwork)
+
+## Datasets without a target pathway have a blank target_id
+rt <- fread("data/bench_gsea_roundtrip.csv.gz", na.strings=c("", "NA"))
+method_cols <- c(gprofiler="#F5A623", homologene="#4A3B8F",
+                 babelgene="#87CEEB", consensus="grey45", none="grey85")
+nogrid <- theme(panel.grid.minor=element_blank())
+short <- function(method, strategy) {
+    ifelse(method=="none", "no conversion", paste0(method, " (",
+        c(drop_both_species="dbs", keep_both_species="kbs")[strategy], ")"))
+}
+lab_levels <- c("no conversion", "gprofiler (dbs)", "gprofiler (kbs)",
+    "homologene (dbs)", "homologene (kbs)", "babelgene (dbs)",
+    "babelgene (kbs)", "consensus (dbs)")
+rt[, lab := factor(short(method, strategy), lab_levels)]
+n_kegg <- uniqueN(rt$term_id, na.rm=TRUE)
+rt[, term_rank := frank(p_value, ties.method="min"), by=.(lab, dataset)]
+per_ds <- rt[, .(signal=-log10(min(p_value)),
+    recovered=100 * n_recovered[1] / n_input[1],
+    has_target=!is.na(target_id[1]),
+    target_rank=if (any(is_target)) as.numeric(term_rank[is_target]) else
+        as.numeric(n_kegg)), by=.(lab, method, strategy, dataset)]
+lty <- setNames(ifelse(grepl("kbs", lab_levels), "dashed", "solid"),
+                lab_levels)
+cols <- setNames(method_cols[sub("no conversion", "none",
+    sub(" \\(.*", "", lab_levels))], lab_levels)
+
+box_panel <- function(dt, y, title, ylab) {
+    ggplot(dt, aes(lab, .data[[y]], fill=lab, linetype=lab)) +
+        geom_boxplot(alpha=0.75, outlier.size=0.6, linewidth=0.45) +
+        scale_fill_manual(values=cols, guide="none") +
+        scale_linetype_manual(values=lty, guide="none") +
+        labs(title=title, x=NULL, y=ylab) +
+        theme_minimal(base_size=12) + nogrid +
+        theme(axis.text.x=element_text(angle=45, hjust=1))
+}
+base_median <- per_ds[lab=="no conversion", median(signal)]
+pa <- box_panel(per_ds, "signal", "Top KEGG term after round trip",
+                expression(-log[10](p))) +
+    geom_hline(yintercept=base_median, linetype="dotted", colour="grey30")
+pb <- box_panel(per_ds[method != "none"], "recovered", "Gene retention",
+                "% of input genes recovered") +
+    coord_cartesian(ylim=c(NA, 100))
+
+## Panel c: datasets whose target pathway is within the top K terms
+line_cols <- cols
+line_cols["no conversion"] <- "black"
+topk <- per_ds[has_target==TRUE, .(k=1:30,
+    pct=sapply(1:30, function(k) 100 * mean(target_rank <= k))), by=lab]
+n_target <- uniqueN(per_ds[has_target==TRUE, dataset])
+## The curves overlap, so the consensus is drawn first as a wide line
+line_wd <- setNames(ifelse(lab_levels=="consensus (dbs)", 2.4, 0.7),
+                    lab_levels)
+line_cols["consensus (dbs)"] <- "grey75"
+pc <- ggplot(topk, aes(k, pct, colour=lab, linetype=lab, linewidth=lab)) +
+    geom_step(data=topk[lab=="consensus (dbs)"]) +
+    geom_step(data=topk[lab!="consensus (dbs)"], alpha=0.9) +
+    scale_linewidth_manual(values=line_wd, name="Method",
+                           limits=lab_levels) +
+    scale_colour_manual(values=line_cols, name="Method",
+                        limits=lab_levels) +
+    scale_linetype_manual(values=replace(lty, "no conversion", "dotted"),
+                          name="Method", limits=lab_levels) +
+    scale_y_continuous(limits=c(0, NA)) +
+    labs(title="Ground truth pathway recovery", x="Top K",
+         y=paste0("% datasets recovered (n = ", n_target, ")")) +
+    theme_minimal(base_size=12) + nogrid +
+    theme(legend.key.width=unit(1.4, "cm"))
+
+fig <- (pa | pb) / pc + plot_annotation(tag_levels="a")
+ggsave("../figures/fig_roundtrip.pdf", fig, width=12, height=10)
+```

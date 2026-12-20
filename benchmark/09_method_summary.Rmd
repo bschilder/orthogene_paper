@@ -1,0 +1,113 @@
+---
+title: "09: Backend performance summary"
+output: rmarkdown::html_vignette
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=TRUE, warning=FALSE)
+```
+
+One table with the main result of each benchmark per backend, computed from the
+saved data files. It is the only source of the radar chart (Fig. 1f,
+`regenerate_fig1.R`) and of the supplementary summary figure.
+
+All metrics are percentages (0-100, higher is better) with the default strategy
+`drop_both_species`, and all backends get the same inputs:
+
+| metric | definition | source |
+|---|---|---|
+| Gene set match (Reactome), Gene set match (GO:BP) | mean F1 x 100 of converted human gene sets vs MSigDB mouse gene sets | 04 |
+| GO recovery | GO terms whose converted gene set ranks first; 14 pairs with human, pairs weighted equally | 07 |
+| Pathway recovery | the same for Reactome, human and mouse, mean of both directions | 06 |
+| Genes retained | input genes recovered after human -> mouse -> human | 05 |
+| Enrichment agreement | Spearman rho x 100 of KEGG -log10 p after the round trip vs without conversion, mean of 42 datasets | 05 |
+| Cross-validation | gene pairs also returned by another backend, among genes that another backend maps; 6 mammals | 08 |
+| Coverage | genes with a human homolog, out of all genes listed by any backend; 6 mammals | 08 |
+
+Mouse Reactome gene sets and many GO annotations are themselves inferred by
+homology, so the match and recovery metrics measure consistency, not
+independent accuracy (see `04_msigdb_native.Rmd` and `07_go_multispecies.Rmd`).
+
+Run from `benchmark`.
+
+```{r summary, eval=FALSE}
+library(data.table)
+rd <- function(f) fread(file.path("data", f))
+backends <- c("gprofiler", "homologene", "babelgene")
+dbs <- "drop_both_species"
+
+f1 <- rd("bench_msigdb_native_full.csv.gz")[strategy == dbs,
+    .(value = 100 * mean(f1), n = .N), by = .(collection, backend = method)]
+f1[, `:=`(metric = paste0("Gene set match (", collection, " F1)"),
+          unit = "gene sets", source = "04")]
+
+go <- rd("bench_go_recovery_matched.csv")[
+    analysis == "human_pairs" & mya == "all" & weighting == "pair" &
+        quantity == "top1_pct" & what %in% backends,
+    .(metric = "GO recovery (top-1)", backend = what, value = estimate,
+      n = n_pairs, unit = "species pairs", source = "07")]
+
+pathway <- rd("bench_pathway_recovery.csv.gz")[
+    strategy == dbs & method %in% backends,
+    .(v = 100 * mean(rank == 1), n = .N), by = .(direction, backend = method)][
+    , .(metric = "Pathway recovery (Reactome top-1)", value = mean(v), n = sum(n),
+        unit = "pathways, both directions", source = "06"), by = backend]
+
+rt <- rd("bench_gsea_roundtrip.csv.gz")
+retained <- unique(rt[strategy == dbs & method %in% backends,
+                      .(dataset, backend = method, n_recovered, n_input)])[
+    , .(metric = "Genes retained (round trip)",
+        value = 100 * mean(n_recovered / n_input), n = .N, unit = "datasets",
+        source = "05"), by = backend]
+## Terms without any gene from the query are not returned: -log10 p = 0
+wide <- dcast(rt, dataset + term_id ~ paste(method, strategy), fill = 0,
+              value.var = "p_value", fun.aggregate = function(p) -log10(p[1]))
+agreement <- rbindlist(lapply(backends, function(b) wide[
+    , .(rho = cor(get(paste(b, dbs)), `none none`, method = "spearman")),
+    by = dataset][, .(metric = "Enrichment agreement (vs unconverted)", backend = b,
+                      value = 100 * mean(rho), n = .N, unit = "datasets",
+                      source = "05")]))
+
+qfo <- rd("bench_qfo_support.csv.gz")
+cross <- qfo[, .(metric = "Cross-validation (pairs confirmed)",
+                 value = mean(pct_supported_testable), n = .N,
+                 unit = "mammals", source = "08"), by = .(backend = method)]
+coverage <- qfo[, .(metric = "Coverage (genes mapped)",
+                    value = mean(100 * n_genes_mapped_union_input /
+                                     n_input_genes_union_input),
+                    n = .N, unit = "mammals", source = "08"),
+                by = .(backend = method)]
+
+summary_tab <- rbindlist(list(f1[order(-collection), !"collection"], go, pathway,
+                              retained, agreement, cross, coverage),
+                         use.names = TRUE)
+stopifnot(nrow(summary_tab) == 8 * 3, !anyNA(summary_tab),
+          summary_tab[, all(value >= 0 & value <= 100)])
+fwrite(summary_tab[, .(metric, backend, value = round(value, 2), n, unit, source)],
+       "data/backend_summary.csv")
+```
+
+```{r plot, eval=FALSE}
+library(data.table)
+library(ggplot2)
+library(patchwork)
+source("radar_plot.R")
+
+summary_tab <- fread("data/backend_summary.csv")
+summary_tab[, label := factor(metric, rev(unique(metric)))]
+p_heat <- ggplot(summary_tab, aes(backend, label, fill = value)) +
+    geom_tile(colour = "white", linewidth = 1) +
+    geom_text(aes(label = sprintf("%.1f", value)), size = 4.2) +
+    ## Same 0-100 scale as the radar chart
+    scale_fill_gradient(low = "white", high = "#7FB8A4", limits = c(0, 100),
+                        name = "%") +
+    scale_x_discrete(position = "top") +
+    labs(x = NULL, y = NULL) +
+    theme_minimal(base_size = 13) +
+    theme(panel.grid = element_blank(), axis.text = element_text(colour = "grey20"))
+ggsave("../figures/fig_method_summary.pdf",
+       plot_radar(summary_tab) + p_heat + plot_layout(widths = c(1.1, 1)) +
+           plot_annotation(tag_levels = "a") &
+           theme(plot.tag = element_text(size = 16, face = "bold")),
+       width = 15, height = 7)
+```

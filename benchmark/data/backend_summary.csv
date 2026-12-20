@@ -1,0 +1,25 @@
+metric,backend,value,n,unit,source
+Gene set match (Reactome F1),gprofiler,85.27,1291,gene sets,04
+Gene set match (Reactome F1),homologene,83.6,1291,gene sets,04
+Gene set match (Reactome F1),babelgene,79.14,1291,gene sets,04
+Gene set match (GO:BP F1),gprofiler,84.63,7138,gene sets,04
+Gene set match (GO:BP F1),homologene,82.88,7138,gene sets,04
+Gene set match (GO:BP F1),babelgene,79.51,7138,gene sets,04
+GO recovery (top-1),gprofiler,72.19,14,species pairs,07
+GO recovery (top-1),homologene,70.28,14,species pairs,07
+GO recovery (top-1),babelgene,70.49,14,species pairs,07
+Pathway recovery (Reactome top-1),gprofiler,93.84,2582,"pathways, both directions",06
+Pathway recovery (Reactome top-1),homologene,92.8,2582,"pathways, both directions",06
+Pathway recovery (Reactome top-1),babelgene,91.98,2582,"pathways, both directions",06
+Genes retained (round trip),babelgene,77.52,42,datasets,05
+Genes retained (round trip),gprofiler,86.04,42,datasets,05
+Genes retained (round trip),homologene,82.99,42,datasets,05
+Enrichment agreement (vs unconverted),gprofiler,89.72,42,datasets,05
+Enrichment agreement (vs unconverted),homologene,93.01,42,datasets,05
+Enrichment agreement (vs unconverted),babelgene,80,42,datasets,05
+Cross-validation (pairs confirmed),gprofiler,96.92,6,mammals,08
+Cross-validation (pairs confirmed),homologene,98.94,6,mammals,08
+Cross-validation (pairs confirmed),babelgene,94.65,6,mammals,08
+Coverage (genes mapped),gprofiler,68.84,6,mammals,08
+Coverage (genes mapped),homologene,60.79,6,mammals,08
+Coverage (genes mapped),babelgene,66.86,6,mammals,08

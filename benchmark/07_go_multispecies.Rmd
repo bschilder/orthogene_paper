@@ -1,0 +1,1155 @@
+---
+title: "07: GO pathway recovery across 8 species (56 directed pairs)"
+output: rmarkdown::html_vignette
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=TRUE, warning=FALSE)
+```
+
+For every directed pair of 8 species, GO gene sets (BP, MF, CC) of the source
+species are converted to the target species with each backend, and all GO terms
+of the target species are ranked by Jaccard similarity to the converted set.
+A *top-1 hit* means that no target term scored higher than the same GO term.
+
+**Definitions**
+
+* GO sets: `GOALL`/`SYMBOL` from the Bioconductor `org.*.eg.db` packages,
+  10-500 genes. All terms present in both species are tested (no sampling).
+* Conversion: genes are mapped once per species pair and backend with
+  `map_orthologs()`; then `drop_both_species` is applied *within each gene
+  set*, which is what `convert_orthologs(gene_set)` does (checked below).
+* `rank` is the minimum rank (ties count in favour of the correct term), as in
+  the original benchmark. `n_ties` is the number of other target terms with
+  exactly the same score, so a stricter definition can be derived.
+* Failures stay in the denominator. When no gene could be converted, or the
+  converted set shares no gene with the correct term, `score` is 0 and `rank`
+  is set to the worst possible rank (`n_target_sets`).
+* Symbols are compared case-insensitively on the target side, as in the
+  original benchmark. This mainly affects fly (< 0.5 points in the pairs
+  checked: human, mouse and worm to fly).
+* g:Profiler holds two *C. elegans* genomes: `celegans`, which is used here and
+  has homologs for every species, and `caelegprjna13758`, which has none for most
+  species. `map_species()` now resolves `"worm"` to `celegans` (chunk
+  `check_worm`); older versions, including the released one, resolve it to
+  `caelegprjna13758`. The cost of that choice is stored in
+  `bench_go_recovery_matched.csv` (`analysis` starting with
+  `"gprofiler_default_worm"`, i.e. the default of the older versions).
+* The fly genes `na` (narrow abdomen) and `nan` (nanchung) are dropped as missing
+  values by `find_all_nas()`. Keeping them changes nothing of note (chunk
+  `sensitivity`).
+
+**Divergence times are approximate labels** (6, 21, 29, 90, 450 and 700 MYA) kept
+from the original figure. TimeTree (timetree.org API, queried 2026-12-19) gives:
+
+| Pairs | Label | TimeTree estimate (95% CI) | Smoothed/adjusted |
+|---|---|---|---|
+| Human-chimp | 6 | 6.5 (6.2-6.7) | - |
+| Mouse-rat | 21 | 19.4 (16.9-22.0) | 13.3 |
+| Human/chimp-macaque | 29 | 28.9 (27.8-30.0) | - |
+| Primates-rodents | 90 | 83.5 (80.1-86.9) | - |
+| Mammals-zebrafish | 450 | 435 (428-442) | - |
+| Vertebrates-fly/worm | 700 | 721 (646-797) | 692 |
+| Fly-worm | 700 | 853 (726-979) | 692 |
+
+The labels only set the order and grouping of the pairs and the position on a
+log axis. The order is the same with either TimeTree column, so no conclusion
+depends on the rounding (chunk `divergence_times`).
+
+**These GO annotations are not independent of homology inference.** All chimp
+and macaque annotations are electronic (IEA), and IBA/ISO/ISS/ISA codes are
+homology based. The analysis is therefore repeated with experimental evidence
+only.
+
+Run the chunks in order from `benchmark`. The mapping chunk makes about
+100 sequential g:Profiler requests (10-20 minutes). Results of 2026-12-19 used
+g:Profiler `e114_eg62_p19_9dc92ac8`, `org.*.eg.db` 3.22.0, babelgene 22.9 and
+homologene 1.4.68.19.3.27.
+
+| Output | Content |
+|---|---|
+| `data/bench_go_allpairs_full.csv.gz` | one row per species pair, GO term and backend |
+| `data/bench_go_recovery_matched.csv` | matched backend comparisons with bootstrap CIs, and sensitivity analyses |
+| `data/bench_go_experimental.csv.gz` | experimental-evidence gene sets, and the downsampling control |
+| `data/bench_go_multispecies.csv.gz`, `data/bench_go_allpairs_new.csv.gz` | subsets of the full table |
+| `data/bench_go_evidence.csv` | share of GO annotations per type of evidence and species (also written by 04) |
+| `data/bench_sensitivity.csv` | sensitivity analyses of all benchmarks (rows starting with `07`) |
+| `../figures/`: `fig_go_multispecies.pdf`, `fig_go_species_grid.pdf`, `fig_go_species_grid_bar.pdf`, `fig_divergence.pdf` | figures |
+
+```{r functions, eval=FALSE}
+source("load_orthogene.R")
+library(data.table)
+library(Matrix)
+library(AnnotationDbi)
+
+species <- c("human","chimp","macaque","mouse","rat","zebrafish","fly","worm")
+orgdb <- c(human = "org.Hs.eg.db", chimp = "org.Pt.eg.db",
+           macaque = "org.Mmu.eg.db", mouse = "org.Mm.eg.db",
+           rat = "org.Rn.eg.db", zebrafish = "org.Dr.eg.db",
+           fly = "org.Dm.eg.db", worm = "org.Ce.eg.db")
+ontologies <- c("BP", "MF", "CC")
+pairs <- CJ(source = species, target = species, sorted = FALSE)
+pairs <- pairs[source != target]
+
+## Approximate pairwise divergence (MYA); see the table above for TimeTree values
+get_mya <- function(source, target) {
+    clade <- c(human = "ape", chimp = "ape", macaque = "macaque",
+               mouse = "rodent", rat = "rodent", zebrafish = "fish",
+               fly = "invertebrate", worm = "invertebrate")
+    a <- clade[source]; b <- clade[target]
+    unname(fifelse(a == "invertebrate" | b == "invertebrate", 700,
+           fifelse(a == "fish" | b == "fish", 450,
+           fifelse(a == "rodent" & b == "rodent", 21,
+           fifelse(a == "rodent" | b == "rodent", 90,
+           fifelse(a == "macaque" | b == "macaque", 29, 6))))))
+}
+
+## GO gene sets per species and ontology
+make_sets <- function(ann, min_size = 10, max_size = 500) {
+    x <- unique(ann[, .(species, ontology, go_term, gene)])
+    x[, n := .N, by = .(species, ontology, go_term)]
+    x[n >= min_size & n <= max_size][, n := NULL][]
+}
+
+## Keep only 1:1 rows (drop_both_species); both duplicate checks use the
+## original rows, as in orthogene:::drop_non121()
+keep_121 <- function(d, by = character()) {
+    d[, n_in := .N, by = c(by, "input_gene")]
+    d[, n_out := .N, by = c(by, "ortholog_gene")]
+    d[n_in == 1L & n_out == 1L][, c("n_in", "n_out") := NULL][]
+}
+
+## Convert all gene sets with one gene map.
+## strategy "per_set": 1:1 filter within each gene set (= convert_orthologs()
+##   called per set). "batch": 1:1 filter once over all genes in the sets
+##   (= convert_orthologs() called once; used by the original benchmark).
+convert_sets <- function(src, map, strategy = c("per_set", "batch")) {
+    strategy <- match.arg(strategy)
+    if (strategy == "batch") map <- keep_121(map[input_gene %in% src$gene])
+    m <- merge(src[, .(go_term, input_gene = gene)], map, by = "input_gene",
+               allow.cartesian = TRUE)
+    if (strategy == "per_set") m <- keep_121(m, "go_term")
+    unique(m[, .(go_term, gene = toupper(ortholog_gene))])
+}
+
+## Rank of the matching target term by Jaccard similarity
+rank_terms <- function(conv, tgt, terms, chunk = 1000) {
+    tgt <- unique(tgt[, .(go_term, gene = toupper(gene))])
+    tgt_terms <- unique(tgt$go_term)
+    genes <- union(tgt$gene, conv$gene)
+    mat <- function(d, cols) {
+        sparseMatrix(i = match(d$gene, genes), j = match(d$go_term, cols),
+                     x = 1, dims = c(length(genes), length(cols)))
+    }
+    tm <- mat(tgt, tgt_terms)
+    cm <- mat(conv, terms)
+    n_t <- colSums(tm); n_c <- colSums(cm)
+    rbindlist(lapply(split(seq_along(terms),
+                           ceiling(seq_along(terms) / chunk)), function(k) {
+        inter <- as.matrix(crossprod(cm[, k, drop = FALSE], tm))
+        jac <- inter / (outer(n_c[k], n_t, "+") - inter)
+        s <- jac[cbind(seq_along(k), match(terms[k], tgt_terms))]
+        ## failure: nothing converted, or no overlap with the correct term
+        rk <- as.integer(rowSums(jac > s + 1e-12)) + 1L
+        ties <- as.integer(rowSums(abs(jac - s) <= 1e-12)) - 1L
+        fail <- s == 0
+        data.table(go_term = terms[k],
+                   rank = fifelse(fail, length(tgt_terms), rk),
+                   score = s,
+                   n_converted = as.integer(n_c[k]),
+                   n_target_sets = length(tgt_terms),
+                   n_ties = fifelse(fail, NA_integer_, ties))
+    }))
+}
+
+## Full benchmark for one collection of gene sets
+run_recovery <- function(sets, maps, methods, pairs) {
+    jobs <- unique(maps[method %in% methods, .(source, target, method)])
+    jobs <- jobs[pairs, on = .(source, target), nomatch = NULL]
+    rbindlist(lapply(seq_len(nrow(jobs)), function(i) {
+        j <- jobs[i]
+        map <- maps[j, on = .(source, target, method),
+                    .(input_gene, ortholog_gene)]
+        rbindlist(lapply(ontologies, function(ont) {
+            src <- sets[species == j$source & ontology == ont]
+            tgt <- sets[species == j$target & ontology == ont]
+            terms <- intersect(src$go_term, tgt$go_term)
+            if (length(terms) == 0) return(NULL)
+            src <- src[go_term %in% terms]
+            res <- rank_terms(convert_sets(src, map, "per_set"), tgt, terms)
+            batch <- rank_terms(convert_sets(src, map, "batch"), tgt, terms)
+            res[, rank_batch := batch$rank]
+            res[, n_source := src[, .N, by = go_term][terms, N, on = "go_term"]]
+            cbind(j[, .(source, target)], ontology = ont, res,
+                  method = j$method)
+        }))
+    }))
+}
+
+out_cols <- c("source", "target", "ontology", "go_term", "method", "rank",
+              "score", "n_converted", "n_target_sets", "n_source", "n_ties",
+              "rank_batch")
+```
+
+## GO annotations and their evidence
+
+```{r run_annotations, eval=FALSE}
+get_go <- function(sp, go_col, ev_col, ont_col) {
+    db <- getExportedValue(orgdb[[sp]], orgdb[[sp]])
+    x <- as.data.table(AnnotationDbi::select(
+        db, keys = keys(db, "ENTREZID"), keytype = "ENTREZID",
+        columns = c("SYMBOL", go_col, ev_col, ont_col)))
+    setnames(x, c(go_col, ev_col, ont_col), c("go_term", "evidence", "ontology"))
+    unique(x[!is.na(go_term) & !is.na(SYMBOL),
+             .(species = sp, ontology, go_term, gene = SYMBOL, evidence)])
+}
+ev_class <- c(
+    setNames(rep("experimental", 11),
+             c("EXP","IDA","IPI","IMP","IGI","IEP","HTP","HDA","HMP","HGI","HEP")),
+    setNames(rep("homology", 8),    # orthology, sequence similarity, phylogeny
+             c("ISO","ISS","ISA","ISM","IBA","IBD","IKR","IRD")),
+    IEA = "electronic",
+    setNames(rep("other", 6), c("TAS","NAS","IC","ND","IGC","RCA")))
+## Share of gene-term pairs per species. A pair can have several codes, so the
+## "any" categories overlap. ND (no data) is excluded.
+evidence_shares <- function(d, annotation) {
+    d <- d[evidence != "ND", .(species, ontology, go_term, gene,
+                               is_exp = ev_class[evidence] == "experimental",
+                               is_hom = ev_class[evidence] == "homology",
+                               is_iea = evidence == "IEA")]
+    pairs_ev <- d[, .(exp = sum(is_exp), hom = sum(is_hom), iea = sum(is_iea),
+                      n = .N), by = .(species, ontology, go_term, gene)]
+    res <- pairs_ev[, .(
+        category = c("any experimental code", "any homology code", "any IEA",
+                     "only homology codes or IEA", "only IEA"),
+        n = c(sum(exp > 0), sum(hom > 0), sum(iea > 0), sum(hom + iea == n),
+              sum(iea == n)), total = .N), by = .(species, ontology)]
+    res <- rbind(res, res[, .(ontology = "BP+MF+CC", n = sum(n),
+                              total = sum(total)), by = .(species, category)],
+                 use.names = TRUE)
+    res[, `:=`(annotation = annotation, pct = round(100 * n / total, 2))][]
+}
+## The propagated annotations of 8 species need far more memory than the gene
+## sets made from them, so species are read one at a time and reduced at once.
+per_species <- lapply(species, function(sp) {
+    all <- get_go(sp, "GOALL", "EVIDENCEALL", "ONTOLOGYALL")
+    direct <- get_go(sp, "GO", "EVIDENCE", "ONTOLOGY")
+    stopifnot(all(unique(c(all$evidence, direct$evidence)) %in% names(ev_class)))
+    out <- list(direct = direct, universe = unique(all$gene),
+                shares = rbind(evidence_shares(direct, "direct"),
+                               evidence_shares(all, "propagated")),
+                sets_all = make_sets(all),
+                sets_exp = make_sets(all[ev_class[evidence] == "experimental"]))
+    rm(all); gc(verbose = FALSE)
+    message(sp, " done")
+    out
+})
+names(per_species) <- species
+collect <- function(what) rbindlist(lapply(per_species, `[[`, what))
+go_direct <- collect("direct")
+evidence_07 <- collect("shares")
+orgdb_version <- unique(vapply(orgdb, function(x)
+    as.character(packageVersion(x)), character(1)))
+stopifnot(length(orgdb_version) == 1)
+evidence_07[, `:=`(benchmark = "07", unit = "gene-term pairs",
+                   orgdb_version = orgdb_version)]
+print(dcast(evidence_07[ontology == "BP+MF+CC"],
+            annotation + factor(species, names(orgdb)) + total ~ category,
+            value.var = "pct"))
+
+## Save: replace the rows of this benchmark, keep those of benchmark 04
+save_evidence <- function(x, file = "data/bench_go_evidence.csv") {
+    cols <- c("benchmark", "species", "ontology", "annotation", "unit",
+              "category", "n", "total", "pct", "orgdb_version")
+    x <- x[, ..cols]
+    if (file.exists(file)) {
+        old <- fread(file, colClasses = c(benchmark = "character",
+                                          orgdb_version = "character"))
+        x <- rbind(old[!benchmark %in% x$benchmark], x)
+    }
+    fwrite(x[order(benchmark, annotation, unit, ontology, species, -n)], file)
+}
+save_evidence(evidence_07)
+
+## Gene sets from the propagated annotations
+sets_all <- collect("sets_all")
+sets_exp <- collect("sets_exp")
+universe <- lapply(per_species, `[[`, "universe")
+rm(per_species)
+print(dcast(unique(sets_all[, .(species, ontology, go_term)]),
+            species ~ ontology, fun.aggregate = length, value.var = "go_term"))
+print(dcast(unique(sets_exp[, .(species, ontology, go_term)]),
+            species ~ ontology, fun.aggregate = length, value.var = "go_term"))
+```
+
+## Gene mapping (once per species pair and backend)
+
+```{r run_mapping, eval=FALSE}
+## g:Profiler: "worm" must be the genome that has homologs for every species
+stopifnot(map_species("worm", method = "gprofiler", output_format = "id",
+                      verbose = FALSE) == "celegans")
+
+## old_worm: use the genome that older orthogene versions chose for "worm"
+## min_support: databases that must support a babelgene pair
+## `...` is passed on to the backend
+map_pair <- function(source, target, method, old_worm = FALSE, min_support = 1,
+                     is_missing = orthogene:::find_all_nas, ...) {
+    genome <- function(sp) {
+        if (old_worm && sp == "worm") "caelegprjna13758" else sp
+    }
+    if (method == "gprofiler") Sys.sleep(1)
+    m <- map_orthologs(genes = universe[[source]],
+                       input_species = genome(source),
+                       output_species = genome(target),
+                       method = method, verbose = FALSE, ...)
+    if (is.null(m)) return(NULL)
+    m <- as.data.table(m)
+    if (method == "babelgene") m <- m[support_n >= min_support]
+    ## map_orthologs() keeps unmapped genes ("N/A" in g:Profiler)
+    m <- m[!is_missing(input_gene) & !is_missing(ortholog_gene)]
+    if (nrow(m) == 0) return(NULL)
+    unique(m[, .(source = ..source, target = ..target, input_gene, ortholog_gene)])
+}
+
+jobs <- rbind(
+    pairs[, .(source, target, method = "homologene")],
+    pairs[source == "human" | target == "human",
+          .(source, target, method = "babelgene")],
+    pairs[, .(source, target, method = "gprofiler")],
+    pairs[source == "worm" | target == "worm",
+          .(source, target, method = "gprofiler_default_worm")])
+maps <- rbindlist(lapply(seq_len(nrow(jobs)), function(i) {
+    j <- jobs[i]
+    message(i, "/", nrow(jobs), " ", j$source, " -> ", j$target, " ", j$method)
+    m <- map_pair(j$source, j$target, sub("_default_worm", "", j$method),
+                  old_worm = j$method == "gprofiler_default_worm")
+    if (is.null(m)) return(NULL)
+    m[, method := j$method][]
+}))
+gprofiler_version <- gprofiler2::get_version_info()$gprofiler_version
+message("g:Profiler ", gprofiler_version, ", queried ", Sys.Date())
+
+## Genes mapped per job (0 = backend returned nothing)
+jobs[, n_query := lengths(universe)[source]]
+jobs[maps[, .(n = uniqueN(input_gene)), by = .(source, target, method)],
+     n_mapped := i.n, on = .(source, target, method)]
+jobs[is.na(n_mapped), n_mapped := 0L]
+print(jobs[method == "gprofiler_default_worm"])
+
+## Check: per-set filtering of the shared map equals convert_orthologs() per set
+set.seed(1)
+check <- rbindlist(lapply(list(c("human", "mouse"), c("human", "fly"),
+                               c("zebrafish", "human")), function(p) {
+    src <- sets_all[species == p[1] & ontology == "BP"]
+    rbindlist(lapply(c("homologene", "babelgene", "gprofiler"), function(me) {
+        map <- maps[source == p[1] & target == p[2] & method == me,
+                    .(input_gene, ortholog_gene)]
+        fast <- convert_sets(src, map)
+        terms <- sample(unique(src$go_term), if (me == "gprofiler") 10 else 40)
+        same <- vapply(terms, function(tt) {
+            if (me == "gprofiler") Sys.sleep(0.5)
+            res <- convert_orthologs(src[go_term == tt]$gene,
+                                     input_species = p[1], output_species = p[2],
+                                     method = me, verbose = FALSE)
+            setequal(toupper(rownames(res)), fast[go_term == tt]$gene)
+        }, logical(1))
+        data.table(source = p[1], target = p[2], method = me,
+                   n_sets = length(same), n_identical = sum(same))
+    }))
+}))
+print(check)
+stopifnot(check[, all(n_sets == n_identical)])
+```
+
+The mapping was first run when orthogene still resolved `"worm"` to
+`caelegprjna13758`, with `"celegans"` passed explicitly. This chunk maps two worm
+pairs again with `"worm"` and compares the ranks with the saved ones.
+
+```{r check_worm, eval=FALSE}
+worm_check <- rbindlist(lapply(list(c("human", "worm"), c("worm", "fly")),
+    function(p) {
+        new <- run_recovery(
+            sets_all, map_pair(p[1], p[2], "gprofiler")[, method := "gprofiler"],
+            "gprofiler", data.table(source = p[1], target = p[2]))
+        saved <- fread("data/bench_go_allpairs_full.csv.gz")[
+            source == p[1] & target == p[2] & method == "gprofiler"]
+        both <- merge(new, saved, by = c("ontology", "go_term"), all = TRUE)
+        both[, .(pair = paste(p, collapse = " -> "), terms = .N,
+                 same_rank = sum(rank.x == rank.y, na.rm = TRUE),
+                 same_score = sum(abs(score.x - score.y) < 1e-9, na.rm = TRUE),
+                 same_n_converted = sum(n_converted.x == n_converted.y,
+                                        na.rm = TRUE),
+                 top1_new = 100 * mean(rank.x == 1),
+                 top1_saved = 100 * mean(rank.y == 1))]
+    }))
+print(worm_check)
+stopifnot(worm_check[, all(same_rank == terms & same_score == terms)])
+```
+
+## Recovery
+
+```{r run_recovery, eval=FALSE}
+backends <- c("gprofiler", "homologene", "babelgene")
+full <- run_recovery(sets_all, maps, backends, pairs)
+setcolorder(full, out_cols)
+fwrite(full, "data/bench_go_allpairs_full.csv.gz")
+
+## Subset: the pairs and terms of the incremental file of the original run
+## (kept for old-vs-new comparison; ontology labels are now correct, the
+## original labelled its sampled MF and CC terms as BP)
+new_file <- "data/bench_go_allpairs_new.csv.gz"
+old_keys <- unique(fread(new_file)[, .(source, target, go_term)])
+fwrite(full[old_keys, on = .(source, target, go_term), nomatch = NULL], new_file)
+
+## Subset: human -> each species (Fig. go_multispecies)
+multi <- full[source == "human"]
+setnames(multi, "target", "species")
+fwrite(multi[, !"source"], "data/bench_go_multispecies.csv.gz")
+
+## Same benchmark, g:Profiler with the worm genome of older orthogene versions.
+## Pairs for which nothing was mapped are all failures.
+worm_pairs <- pairs[source == "worm" | target == "worm"]
+worm_default <- run_recovery(sets_all, maps, "gprofiler_default_worm", worm_pairs)
+worm_default <- merge(
+    full[worm_pairs, on = .(source, target)][method == "gprofiler",
+        .(source, target, ontology, go_term)],
+    worm_default[, .(source, target, ontology, go_term, rank)],
+    by = c("source", "target", "ontology", "go_term"), all.x = TRUE)
+
+## Experimental evidence only (chimp and macaque have none)
+exp_species <- c("human", "mouse", "rat", "zebrafish", "fly", "worm")
+experimental <- run_recovery(sets_exp, maps, backends,
+    pairs[source %in% exp_species & target %in% exp_species])
+setcolorder(experimental, out_cols)
+```
+
+### Control: is the drop with experimental evidence only due to sparser data?
+
+Experimental gene sets contain fewer annotations, which alone lowers recovery.
+As a control, the same number of direct annotations per species and ontology is
+drawn at random from *all* evidence codes and propagated to ancestor terms.
+The remaining gap between this control and the experimental sets is then due to
+the type of evidence, not to the amount.
+
+```{r run_downsampling_control, eval=FALSE}
+library(GO.db)
+ancestors <- rbindlist(lapply(
+    c(BP = "GOBPANCESTOR", MF = "GOMFANCESTOR", CC = "GOCCANCESTOR"),
+    function(o) {
+        x <- as.list(get(o))
+        data.table(go_term = rep(names(x), lengths(x)),
+                   ancestor = unlist(x, use.names = FALSE))
+    }), idcol = "ontology")[!is.na(ancestor) & ancestor != "all"]
+ancestors <- rbind(ancestors,
+                   unique(ancestors[, .(ontology, go_term, ancestor = go_term)]))
+propagate <- function(d) {
+    unique(merge(d, ancestors, by = c("ontology", "go_term"),
+                 allow.cartesian = TRUE)[
+        , .(species, ontology, go_term = ancestor, gene)])
+}
+direct <- go_direct[evidence != "ND" & species %in% exp_species]
+direct_all <- unique(direct[, .(species, ontology, go_term, gene)])
+direct_exp <- unique(direct[ev_class[evidence] == "experimental",
+                            .(species, ontology, go_term, gene)])
+## propagating the experimental annotations reproduces the org.db gene sets
+stopifnot(fsetequal(make_sets(propagate(direct_exp)), sets_exp))
+
+set.seed(1)
+n_exp <- direct_exp[, .(n_exp = .N), by = .(species, ontology)]
+drawn <- merge(direct_all, n_exp, by = c("species", "ontology"))[
+    , .SD[sample(.N, n_exp[1])], by = .(species, ontology)]
+drawn[, n_exp := NULL]
+downsampled <- run_recovery(make_sets(propagate(drawn)), maps, backends,
+    pairs[source %in% exp_species & target %in% exp_species])
+setcolorder(downsampled, out_cols)
+
+experimental <- rbindlist(list(experimental = experimental,
+                               downsampled_all_evidence = downsampled),
+                          idcol = "evidence")
+fwrite(experimental, "data/bench_go_experimental.csv.gz")
+```
+
+## Matched comparison between backends
+
+babelgene only supports pairs that include human, so averaging each backend
+over all of its own pairs compares different species pairs. Here all backends
+are scored on the same pairs and the same GO terms, and differences are paired.
+
+* `weighting = "term"`: every GO term counts equally (as in the original).
+  `weighting = "pair"`: every species pair counts equally.
+* `ci_lo`/`ci_hi`: 95% bootstrap interval, resampling species pairs.
+  `ci_species_lo`/`ci_species_hi`: resampling *species* instead, because pairs
+  that share a species are not independent (NA when a stratum has < 3 species
+  that vary).
+
+```{r run_matched, eval=FALSE}
+is_hit <- function(rank) !is.na(rank) & rank == 1L   # NA: pair not mapped at all
+
+## d: one row per source, target, ontology, go_term, method with column `hit`
+matched_summary <- function(d, methods, analysis, strata = TRUE, n_boot = 10000) {
+    d <- d[method %in% methods]
+    d[, mya := get_mya(source, target)]
+    ## same pairs and same terms for every backend
+    n_m <- d[, .N, by = .(source, target, ontology, go_term)]
+    stopifnot(all(n_m$N == length(methods)))
+    p <- d[, .(hits = sum(hit), n = .N), by = .(source, target, mya, method)]
+    one <- function(p, mya_label) {
+        hits <- as.matrix(dcast(p, source + target ~ method, value.var = "hits")[, ..methods])
+        ids <- unique(p[, .(source, target, n)])
+        setorder(ids, source, target)
+        n <- ids$n; P <- nrow(ids)
+        ## resampling weights: pairs, and species (pair weight = product of the
+        ## number of times each of its species was drawn; human is fixed when it
+        ## is in every pair)
+        w_pair <- t(rmultinom(n_boot, P, rep(1, P)))
+        in_all <- Reduce(intersect, Map(c, ids$source, ids$target))
+        sp <- setdiff(unique(c(ids$source, ids$target)), in_all)
+        w_species <- NULL
+        if (length(sp) >= 3) {
+            k <- t(rmultinom(n_boot, length(sp), rep(1, length(sp))))
+            colnames(k) <- sp
+            k <- cbind(k, matrix(1, n_boot, length(in_all), dimnames = list(NULL, in_all)))
+            w_species <- k[, ids$source, drop = FALSE] * k[, ids$target, drop = FALSE]
+            w_species <- w_species[rowSums(w_species) > 0, , drop = FALSE]
+        }
+        est <- function(w, weighting) {
+            if (weighting == "term") 100 * (w %*% hits) / as.vector(w %*% n)
+            else 100 * (w %*% (hits / n)) / rowSums(w)
+        }
+        rbindlist(lapply(c("term", "pair"), function(wt) {
+            obs <- est(matrix(1, 1, P), wt)
+            bp <- est(w_pair, wt)
+            bs <- if (is.null(w_species)) NULL else est(w_species, wt)
+            q <- function(x) if (is.null(x)) c(NA_real_, NA_real_) else
+                unname(quantile(x, c(.025, .975), na.rm = TRUE))
+            res <- rbindlist(lapply(methods, function(m) data.table(
+                quantity = "top1_pct", what = m, estimate = obs[, m],
+                ci_lo = q(bp[, m])[1], ci_hi = q(bp[, m])[2],
+                ci_species_lo = q(bs[, m])[1], ci_species_hi = q(bs[, m])[2],
+                n_pairs_first_higher = NA_integer_, n_pairs_second_higher = NA_integer_)))
+            cmb <- combn(methods, 2, simplify = FALSE)
+            dif <- rbindlist(lapply(cmb, function(x) {
+                a <- x[1]; b <- x[2]
+                data.table(quantity = "difference_points", what = paste(a, "-", b),
+                    estimate = obs[, a] - obs[, b],
+                    ci_lo = q(bp[, a] - bp[, b])[1], ci_hi = q(bp[, a] - bp[, b])[2],
+                    ci_species_lo = q(if (!is.null(bs)) bs[, a] - bs[, b])[1],
+                    ci_species_hi = q(if (!is.null(bs)) bs[, a] - bs[, b])[2],
+                    n_pairs_first_higher = sum(hits[, a] > hits[, b]),
+                    n_pairs_second_higher = sum(hits[, a] < hits[, b]))
+            }))
+            cbind(analysis = analysis, mya = mya_label, weighting = wt,
+                  rbind(res, dif), n_pairs = P, n_terms = sum(n))
+        }))
+    }
+    rbind(one(p, "all"),
+          if (strata) rbindlist(lapply(sort(unique(p$mya)), function(m)
+              one(p[mya == m], as.character(m)))))
+}
+
+set.seed(42)
+full[, hit := is_hit(rank)]
+experimental[, hit := is_hit(rank)]
+control <- experimental[evidence == "downsampled_all_evidence"]
+experimental <- experimental[evidence == "experimental"]
+human_full <- full[source == "human" | target == "human"]
+human_exp <- experimental[source == "human" | target == "human"]
+two <- c("gprofiler", "homologene")
+
+## g:Profiler with the worm genome of older versions against the other backends
+gd <- copy(human_full)
+gd[worm_default, hit := fifelse(method == "gprofiler", is_hit(i.rank), hit),
+   on = .(source, target, ontology, go_term)]
+gd56 <- copy(full[method %in% two])
+gd56[worm_default, hit := fifelse(method == "gprofiler", is_hit(i.rank), hit),
+     on = .(source, target, ontology, go_term)]
+
+## Terms tested with both all evidence and experimental evidence only
+key <- c("source", "target", "ontology", "go_term")
+common <- fintersect(unique(full[, ..key]), unique(experimental[, ..key]))
+
+matched <- rbind(
+    ## headline comparisons
+    matched_summary(copy(human_full), backends, "human_pairs"),
+    matched_summary(copy(full), two, "all_pairs"),
+    ## experimental evidence only
+    matched_summary(copy(human_exp), backends, "experimental_human_pairs"),
+    matched_summary(copy(experimental), two, "experimental_all_pairs"),
+    ## control: all evidence, as few annotations as the experimental sets
+    matched_summary(control[source == "human" | target == "human"], backends,
+                    "downsampled_control_human_pairs"),
+    matched_summary(copy(control), two, "downsampled_control_all_pairs"),
+    ## same pairs and terms, gene sets from experimental or from all evidence
+    matched_summary(human_exp[common, on = key, nomatch = NULL], backends,
+                    "common_terms_experimental_human_pairs"),
+    matched_summary(human_full[common, on = key, nomatch = NULL], backends,
+                    "common_terms_all_evidence_human_pairs"),
+    matched_summary(experimental[common, on = key, nomatch = NULL], two,
+                    "common_terms_experimental_all_pairs"),
+    matched_summary(full[common, on = key, nomatch = NULL], two,
+                    "common_terms_all_evidence_all_pairs"),
+    ## sensitivity: unique top hit required (ties count as failures)
+    matched_summary(copy(human_full)[, hit := hit & n_ties == 0L & !is.na(n_ties)],
+                    backends, "unique_top1_human_pairs"),
+    matched_summary(copy(full)[, hit := hit & n_ties == 0L & !is.na(n_ties)],
+                    two, "unique_top1_all_pairs"),
+    ## sensitivity: 1:1 filter once over all genes (as in the original run)
+    matched_summary(copy(human_full)[, hit := is_hit(rank_batch)],
+                    backends, "batch_121_filter_human_pairs", strata = FALSE),
+    matched_summary(copy(full)[, hit := is_hit(rank_batch)],
+                    two, "batch_121_filter_all_pairs", strata = FALSE),
+    ## sensitivity: worm genome of older orthogene versions for g:Profiler
+    matched_summary(gd, backends, "gprofiler_default_worm_human_pairs", strata = FALSE),
+    matched_summary(gd56, two, "gprofiler_default_worm_all_pairs", strata = FALSE))
+num <- names(matched)[vapply(matched, is.double, logical(1))]
+matched[, (num) := lapply(.SD, round, 3), .SDcols = num]
+fwrite(matched, "data/bench_go_recovery_matched.csv")
+print(matched[mya == "all"])
+
+## Failures: terms for which a backend converted no gene
+print(full[, .(n = .N, nothing_converted = sum(n_converted == 0),
+               no_overlap = sum(n_converted > 0 & score == 0),
+               fewer_than_3 = sum(n_converted < 3)), by = method])
+```
+
+## Sensitivity to backend settings, and a negative control
+
+* **homologene table**: `homologeneData` (default, 2014) or `homologeneData2`
+  (gene symbols updated in 2019).
+* **babelgene support**: all pairs (orthogene) or pairs supported by at least
+  3 databases (default of `babelgene::orthologs()`).
+* **Negative control**: no homology database. Because target symbols are compared
+  case-insensitively, the source symbols are used as they are.
+* **Fly genes `na` and `nan`** kept instead of dropped (fly pairs only).
+
+`pair mean` gives every species pair the same weight; `n` is the number of GO
+terms per backend.
+
+```{r sensitivity, eval=FALSE}
+## Needs the objects from `functions`, `run_annotations` and `run_mapping`.
+human_pairs <- pairs[source == "human" | target == "human"]
+map_all <- function(jobs, label, ...) {
+    rbindlist(lapply(seq_len(nrow(jobs)), function(i) {
+        map_pair(jobs$source[i], jobs$target[i], ...)
+    }))[, method := label][]
+}
+variants <- rbind(
+    maps[method %in% c("gprofiler", "homologene", "babelgene")],
+    map_all(pairs, "homologene2", method = "homologene",
+            db = homologene::homologeneData2),
+    map_all(human_pairs, "babelgene3", method = "babelgene", min_support = 3),
+    rbindlist(lapply(seq_len(nrow(pairs)), function(i) {
+        g <- universe[[pairs$source[i]]]
+        data.table(source = pairs$source[i], target = pairs$target[i],
+                   input_gene = g, ortholog_gene = g, method = "symbol")
+    })))
+setting_of <- data.table(
+    method = c("gprofiler", "homologene", "homologene2", "babelgene",
+               "babelgene3", "symbol"),
+    analysis = c("reference", "homologene_table", "homologene_table",
+                 "babelgene_min_support", "babelgene_min_support",
+                 "letter_case_control"),
+    backend = c("gprofiler", "homologene", "homologene", "babelgene",
+                "babelgene", "none"),
+    setting = c("default", "homologeneData (default)",
+                "homologeneData2 (updated)",
+                "min_support = 1 (orthogene default)",
+                "min_support = 3 (babelgene default)",
+                "letter case changed only"))
+
+## Top-1 recovery per species pair, then averaged over pairs or pooled
+pair_top1 <- function(d) d[, .(hits = sum(rank == 1), n = .N),
+                           by = .(method, source, target)][
+    , mya := get_mya(source, target)][]
+summarise_pairs <- function(p, set, by_mya = TRUE) {
+    all <- p[, .(value = 100 * c(mean(hits / n), sum(hits) / sum(n)),
+                 what = c("pair mean", "pooled over terms"), n = sum(n)),
+             by = method][, group := set]
+    if (!by_mya) return(all)
+    rbind(all, p[, .(value = 100 * mean(hits / n), what = "pair mean",
+                     n = sum(n)), by = .(method, mya)][
+        , group := paste0(set, ", ", mya, " MYA")][, mya := NULL],
+        use.names = TRUE)
+}
+exp_species <- c("human", "mouse", "rat", "zebrafish", "fly", "worm")
+exp_pairs <- pairs[source %in% exp_species & target %in% exp_species]
+two_sets <- function(d, prefix, by_mya = TRUE) {
+    p <- pair_top1(d)
+    with_human <- p[source == "human" | target == "human"]
+    no_babelgene <- p[!startsWith(method, "babelgene")]
+    n_pairs <- function(x) uniqueN(x, by = c("source", "target"))
+    rbind(summarise_pairs(with_human, sprintf("%s, %d human pairs", prefix,
+                                              n_pairs(with_human)), by_mya),
+          summarise_pairs(no_babelgene, sprintf("%s, %d pairs", prefix,
+                                                n_pairs(no_babelgene)), by_mya))
+}
+rec_all <- run_recovery(sets_all, variants, setting_of$method, pairs)
+rec_exp <- run_recovery(sets_exp, variants, setting_of$method, exp_pairs)
+sens <- rbind(two_sets(rec_all, "07 GO all evidence"),
+              two_sets(rec_exp, "07 GO experimental", by_mya = FALSE))
+sens <- sens[setting_of, on = "method"]
+sens[, benchmark := paste0(group, ": top-1 recovery (%), ", what)]
+print(dcast(sens, group + what ~ factor(method, setting_of$method),
+            value.var = "value"), digits = 3)
+## The default settings must reproduce the saved results
+saved <- fread("data/bench_go_allpairs_full.csv.gz")
+key <- c("source", "target", "ontology", "go_term", "method")
+stopifnot(merge(saved, rec_all, by = key)[, .N == nrow(saved) &&
+                                              all(rank.x == rank.y)])
+
+## Fly genes "na" and "nan" kept
+fly_pairs <- pairs[source == "fly" | target == "fly"]
+missing_only <- function(x) is.na(x) | x %in% c("", "N/A")
+fly_maps <- rbind(
+    map_all(fly_pairs, "gprofiler", method = "gprofiler",
+            is_missing = missing_only),
+    map_all(fly_pairs, "homologene", method = "homologene",
+            is_missing = missing_only),
+    map_all(fly_pairs[source == "human" | target == "human"], "babelgene",
+            method = "babelgene", is_missing = missing_only))
+rec_fly <- run_recovery(sets_all, fly_maps, setting_of$method, fly_pairs)
+fly <- merge(rec_fly, saved, by = key)
+stopifnot(nrow(fly) == nrow(rec_fly))
+print(fly[, .(terms = .N, rank_changed = sum(rank.x != rank.y),
+              top1_changed = sum((rank.x == 1) != (rank.y == 1)),
+              top1_kept = 100 * mean(rank.x == 1),
+              top1_dropped = 100 * mean(rank.y == 1)), by = method])
+fly_sens <- fly[, .(hits_kept = mean(rank.x == 1),
+                    hits_dropped = mean(rank.y == 1), n = .N),
+                by = .(method, source, target)][
+    , .(value = 100 * c(mean(hits_kept), mean(hits_dropped)),
+        setting = c("genes na and nan kept", "genes na and nan dropped (used)"),
+        n = sum(n)), by = .(backend = method)]
+fly_sens[, `:=`(analysis = "fly_genes_na_nan", benchmark = paste0(
+    "07 GO all evidence, ", fifelse(backend == "babelgene", 2, 14),
+    " fly pairs: top-1 recovery (%), pair mean"))]
+
+## Per backend: all evidence, experimental evidence only, and the control with
+## as few annotations as the experimental sets; same six species throughout
+saved_exp <- fread("data/bench_go_experimental.csv.gz")
+by_evidence <- rbind(
+    two_sets(saved[source %in% exp_species & target %in% exp_species],
+             "07 GO")[, setting := "all evidence"],
+    two_sets(saved_exp[evidence == "experimental"], "07 GO")[
+        , setting := "experimental evidence"],
+    two_sets(saved_exp[evidence == "downsampled_all_evidence"], "07 GO")[
+        , setting := "all evidence, as few annotations as experimental"])
+by_evidence[, `:=`(analysis = "experimental_evidence", backend = method,
+                   benchmark = paste0(group, ": top-1 recovery (%), ", what))]
+print(dcast(by_evidence, group + what + setting ~ method, value.var = "value"),
+      digits = 3)
+
+#### Save: replace these rows, keep those of the other benchmarks ####
+save_sensitivity <- function(x, file = "data/bench_sensitivity.csv") {
+    x <- x[, .(analysis, benchmark, backend, setting, value = round(value, 4),
+               n = as.integer(n))]
+    key <- c("analysis", "benchmark", "backend", "setting")
+    stopifnot(!anyDuplicated(x, by = key), !anyNA(x))
+    if (file.exists(file)) x <- rbind(fread(file)[!x, on = key], x)
+    fwrite(x[order(analysis, benchmark, backend, setting)], file)
+}
+save_sensitivity(sens)
+save_sensitivity(fly_sens)
+save_sensitivity(by_evidence)
+```
+
+### Sensitivity: gene names or gene IDs
+
+The benchmark compares converted genes by name, as a user would get them from
+`convert_orthologs()`. Some backends return names that differ from the current
+NCBI symbol: HomoloGene uses the names of 2014, and g:Profiler gives many
+zebrafish genes the name of their human homolog (`tp53` is "TP53", and both
+`pax6a` and `pax6b` are "PAX6"). Here, the ID that each backend returns is used
+to look up the current symbol instead.
+
+```{r sensitivity_ids, eval=FALSE}
+## Needs the objects from `functions` and `run_annotations`.
+id_tables <- lapply(orgdb, function(pkg) {
+    con <- getExportedValue(pkg, sub("\\.db$", "_dbconn", pkg))()
+    q <- function(x) as.data.table(DBI::dbGetQuery(con, x))
+    ens <- q("SELECT DISTINCT e.ensembl_id ens, g.gene_id id
+              FROM ensembl e JOIN genes g USING (_id)")
+    ## An Ensembl gene with several Entrez genes gets the oldest one
+    list(ens = ens[order(as.numeric(id))][!duplicated(ens)],
+         sym = q("SELECT g.gene_id id, i.symbol FROM gene_info i
+                  JOIN genes g USING (_id)"))
+})
+map_pair_by_id <- function(source, target, method) {
+    if (method == "gprofiler") Sys.sleep(1)
+    m <- as.data.table(map_orthologs(
+        genes = universe[[source]], input_species = source,
+        output_species = target, method = method, verbose = FALSE))
+    if (nrow(m) == 0) return(NULL)
+    tab <- id_tables[[target]]
+    id <- switch(method,
+        gprofiler = tab$ens$id[match(m$ortholog_ensg, tab$ens$ens)],
+        homologene = as.character(m$ortholog_geneID),
+        ## `entrez` is the ID of the non-human gene
+        babelgene = if (source == "human") as.character(m$entrez) else
+            rep(NA_character_, nrow(m)))
+    m[, ortholog_gene := fcoalesce(tab$sym$symbol[match(id, tab$sym$id)],
+                                   as.character(ortholog_gene))]
+    missing <- orthogene:::find_all_nas
+    m <- m[!missing(input_gene) & !missing(ortholog_gene)]
+    unique(m[, .(source = ..source, target = ..target, input_gene, ortholog_gene)])
+}
+id_jobs <- rbind(
+    pairs[, .(source, target, method = "gprofiler")],
+    pairs[, .(source, target, method = "homologene")],
+    pairs[source == "human" | target == "human",
+          .(source, target, method = "babelgene")])
+maps_id <- rbindlist(lapply(seq_len(nrow(id_jobs)), function(i) {
+    j <- id_jobs[i]
+    m <- NULL
+    for (try in 1:4) {
+        m <- tryCatch(map_pair_by_id(j$source, j$target, j$method),
+                      error = function(e) e)
+        if (!inherits(m, "error")) break
+        message("Attempt ", try, " failed: ", conditionMessage(m))
+        Sys.sleep(5 * 2^try)
+    }
+    if (inherits(m, "error")) stop(m)
+    if (is.null(m)) NULL else m[, method := j$method][]
+}))
+rec_id <- run_recovery(sets_all, maps_id,
+                       c("gprofiler", "homologene", "babelgene"), pairs)
+by_name <- fread("data/bench_go_allpairs_full.csv.gz",
+                 select = c("source", "target", "ontology", "go_term",
+                            "method", "rank"))
+key <- c("source", "target", "ontology", "go_term", "method")
+both <- merge(by_name, rec_id[, c(key, "rank"), with = FALSE], by = key,
+              suffixes = c("_name", "_id"))
+stopifnot(nrow(both) == nrow(by_name), nrow(both) == nrow(rec_id))
+id_pairs <- both[, .(name = 100 * mean(rank_name == 1),
+                     id = 100 * mean(rank_id == 1), n = .N),
+                 by = .(source, target, method)]
+id_pairs[, mya := get_mya(source, target)]
+fwrite(id_pairs, "data/bench_go_names_vs_ids.csv")
+cat("\nTarget zebrafish\n"); print(id_pairs[target == "zebrafish"])
+cat("\n14 human pairs\n")
+print(id_pairs[source == "human" | target == "human",
+               .(name = mean(name), id = mean(id), pairs = .N), by = method])
+cat("\nAll pairs\n")
+print(id_pairs[method != "babelgene",
+               .(name = mean(name), id = mean(id), pairs = .N), by = method])
+cat("\nBy divergence time\n")
+print(id_pairs[method != "babelgene", .(name = mean(name), id = mean(id),
+                                        pairs = .N), keyby = .(method, mya)])
+```
+
+## Figures
+
+```{r plot_setup, eval=FALSE}
+library(data.table)
+library(ggplot2)
+library(ggtext)
+library(patchwork)
+
+backends <- c("gprofiler", "homologene", "babelgene")
+method_cols <- c(babelgene = "#87CEEB", gprofiler = "#F5A623",
+                 homologene = "#4A3B8F")
+ont_lines <- c(BP = "solid", MF = "dashed", CC = "dotted")
+species <- c("human","chimp","macaque","mouse","rat","zebrafish","fly","worm")
+sp_label <- c(human = "Human", chimp = "Chimpanzee", macaque = "Macaque",
+              mouse = "Mouse", rat = "Rat", zebrafish = "Zebrafish",
+              fly = "Fly", worm = "Worm")
+strip <- function(sp) {
+    setNames(sprintf("<img src='data/silhouettes/%s.png' width='26'/><br>%s",
+                     sp, sp_label[sp]), sp)
+}
+is_hit <- function(rank) !is.na(rank) & rank == 1L
+fmt_n <- function(x) format(x, big.mark = ",", trim = TRUE)
+
+full <- fread("data/bench_go_allpairs_full.csv.gz")
+full[, ontology := factor(ontology, names(ont_lines))]
+full[, method := factor(method, backends)]
+
+## % of terms whose correct match is within the top K (failures count as misses)
+topk <- function(d, by, K = 1:20) {
+    rbindlist(lapply(K, function(k)
+        d[, .(k = k, pct = 100 * mean(rank <= k), n = .N), by = by]))
+}
+line_legends <- guides(
+    colour = guide_legend(order = 1, override.aes = list(linewidth = 1.2)),
+    linetype = guide_legend(order = 2))
+bar_legends <- guides(
+    fill = guide_legend(order = 1, override.aes = list(linetype = "solid")),
+    linetype = guide_legend(order = 2, override.aes = list(fill = "white")))
+base_theme <- theme_minimal(base_size = 12) +
+    theme(panel.grid.minor = element_blank(),
+          legend.position = "top",
+          strip.text = element_markdown(lineheight = 1.1))
+```
+
+### Human to 7 species
+
+```{r plot_multispecies, eval=FALSE}
+human <- full[source == "human"]
+sp7 <- setdiff(species, "human")
+strips <- c(strip(sp7), average = "<br><br>AVERAGE")
+add_average <- function(x, by) {
+    ## mean over the 7 species, each species counting equally
+    avg <- x[, .(pct = mean(pct), n = sum(n)), by = by][, target := "average"]
+    x <- rbind(x, avg, use.names = TRUE)
+    x[, target := factor(target, c(sp7, "average"))][]
+}
+curves <- add_average(topk(human, c("target", "method", "ontology")),
+                      c("method", "ontology", "k"))
+top1 <- curves[k == 1]
+
+pa <- ggplot(curves, aes(k, pct, colour = method, linetype = ontology)) +
+    geom_line(linewidth = 0.6) +
+    facet_wrap(~target, nrow = 1, labeller = as_labeller(strips)) +
+    scale_colour_manual(values = method_cols, name = "Method") +
+    scale_linetype_manual(values = ont_lines, name = "GO category") +
+    scale_x_continuous(breaks = c(1, 5, 10, 15, 20)) +
+    coord_cartesian(ylim = c(0, 100)) +
+    line_legends +
+    labs(x = "Top K", y = "% correct term in top K",
+         title = "Cross-species GO pathway recovery (human gene sets converted to each species)") +
+    base_theme
+pb <- ggplot(top1, aes(method, pct, fill = method, linetype = ontology,
+                       group = ontology)) +
+    geom_col(position = position_dodge(0.9), width = 0.85, colour = "black",
+             linewidth = 0.35) +
+    geom_text(aes(y = pct + 2, label = sprintf("%.1f", pct)),
+              position = position_dodge(0.9), angle = 90, hjust = 0, size = 2.6) +
+    facet_wrap(~target, nrow = 1, labeller = as_labeller(strips)) +
+    scale_fill_manual(values = method_cols, name = "Method") +
+    scale_linetype_manual(values = ont_lines, name = "GO category") +
+    scale_y_continuous(limits = c(0, 118), breaks = seq(0, 100, 25)) +
+    bar_legends +
+    labs(x = NULL, y = "% top-1 recovery", title = "Top-1 recovery") +
+    base_theme +
+    theme(axis.text.x = element_blank(), panel.grid.major.x = element_blank())
+ggsave("../figures/fig_go_multispecies.pdf",
+       pa / pb + plot_annotation(tag_levels = "a"), width = 15, height = 10)
+```
+
+### Species x species grids
+
+```{r plot_grid, eval=FALSE}
+grid <- topk(full, c("source", "target", "method", "ontology"))
+grid[, source := factor(source, species)][, target := factor(target, species)]
+diagonal <- data.table(source = factor(species, species),
+                       target = factor(species, species))
+n_text <- sprintf("%s GO set conversions across 56 directed species pairs",
+                  fmt_n(nrow(full)))
+grid_theme <- theme(strip.text.y.right = element_markdown(angle = 0),
+                    panel.spacing = unit(4, "pt"))
+facets <- facet_grid(source ~ target, labeller = labeller(
+    source = strip(species), target = strip(species)))
+
+p_grid <- ggplot(grid, aes(k, pct)) +
+    geom_rect(data = diagonal, inherit.aes = FALSE, fill = "grey90",
+              xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf) +
+    geom_line(aes(colour = method, linetype = ontology), linewidth = 0.5) +
+    facets +
+    scale_colour_manual(values = method_cols, name = "Method") +
+    scale_linetype_manual(values = ont_lines, name = "GO category") +
+    scale_x_continuous(breaks = c(1, 5, 10, 15, 20)) +
+    coord_cartesian(ylim = c(0, 100)) +
+    line_legends +
+    labs(x = "Top K", y = "% correct GO term in top K",
+         title = "Species x species GO pathway recovery (rows: source, columns: target)",
+         subtitle = n_text) +
+    base_theme + grid_theme
+ggsave("../figures/fig_go_species_grid.pdf", p_grid, width = 18, height = 18)
+
+p_bar <- ggplot(grid[k == 1], aes(method, pct)) +
+    geom_rect(data = diagonal, inherit.aes = FALSE, fill = "grey90",
+              xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf) +
+    geom_col(aes(fill = method, linetype = ontology, group = ontology),
+             position = position_dodge(0.9), width = 0.85, colour = "black",
+             linewidth = 0.35) +
+    geom_text(data = function(d) d[, .(pct = mean(pct)),
+                                   by = .(source, target, method)],
+              aes(y = 108, label = sprintf("%.0f", pct)), size = 3,
+              colour = "grey25") +
+    facets +
+    scale_fill_manual(values = method_cols, name = "Method") +
+    scale_linetype_manual(values = ont_lines, name = "GO category") +
+    scale_y_continuous(limits = c(0, 112), breaks = seq(0, 100, 25)) +
+    scale_x_discrete(limits = backends) +
+    bar_legends +
+    labs(x = NULL, y = "% top-1 recovery",
+         title = "Top-1 GO term recovery (rows: source, columns: target)",
+         subtitle = paste0(n_text, "; numbers: mean of BP, MF and CC")) +
+    base_theme + grid_theme +
+    theme(axis.text.x = element_blank(), panel.grid.major.x = element_blank())
+ggsave("../figures/fig_go_species_grid_bar.pdf", p_bar, width = 18, height = 18)
+```
+
+### Recovery vs divergence time
+
+Panel a uses all 56 pairs and the two backends that support them; panel b uses
+the 14 pairs that include human and all three backends; panel c repeats a with
+gene sets built from experimental evidence only. Lines in one panel therefore
+always describe the same species pairs and GO terms. The 0 MYA point is human
+identifier conversion with g:Convert (benchmark 12). No homolog mapping is
+involved and it does not depend on the backend, so it is drawn once.
+
+```{r fig1_divergence, eval=FALSE}
+matched <- fread("data/bench_go_recovery_matched.csv")
+within <- fread("data/bench_go_within_species.csv.gz")
+within <- within[!id_format %in% c("SYMBOL", "ENTREZID")]
+baseline <- within[, .(mya = 0, estimate = 100 * mean(is_hit(rank)), n = .N)]
+
+div <- matched[quantity == "top1_pct" & weighting == "pair" & mya != "all" &
+               analysis %in% c("all_pairs", "human_pairs", "experimental_all_pairs")]
+div[, mya := as.numeric(mya)]
+panel_n <- matched[mya == "all" & quantity == "top1_pct" & weighting == "pair",
+    .(pairs = n_pairs[1], terms = n_terms[1] * .N), by = analysis]
+panel_names <- c(
+    all_pairs = "All pairs, all evidence",
+    human_pairs = "Pairs including human, all evidence",
+    experimental_all_pairs = "6 species, experimental evidence only")
+panel_n <- panel_n[names(panel_names), on = "analysis"]
+panel_lab <- setNames(sprintf("**%s** %s<br><span style='font-size:9pt'>%d pairs, %s GO set conversions</span>",
+                              letters[1:3], panel_names, panel_n$pairs, fmt_n(panel_n$terms)),
+                      names(panel_names))
+div[, analysis := factor(analysis, names(panel_names))]
+div[, what := factor(what, backends)]
+mya_labels <- data.table(
+    mya = c(0, 6, 21, 29, 90, 450, 700),
+    label = c("Within species", "Human-Chimpanzee", "Mouse-Rat",
+              "Macaque-Apes", "Primates-Rodents", "Mammals-Fish",
+              "Pairs with fly or worm"))
+mya_labels <- mya_labels[CJ(analysis = factor(names(panel_names), names(panel_names)),
+                            mya = mya), on = "mya"]
+mya_labels <- mya_labels[mya == 0 | paste(analysis, mya) %in% paste(div$analysis, div$mya)]
+base_pts <- baseline[rep(1, 2)][, analysis := factor(c("all_pairs", "human_pairs"),
+                                                     names(panel_names))]
+mya_labels <- mya_labels[!(mya == 0 & analysis == "experimental_all_pairs")]
+
+p_div <- ggplot(div, aes(mya, estimate, colour = what, fill = what)) +
+    geom_ribbon(aes(ymin = ci_lo, ymax = ci_hi), alpha = 0.25, colour = NA) +
+    geom_line(linewidth = 0.8) +
+    geom_point(aes(size = n_terms / 1000), shape = 16) +
+    geom_point(data = base_pts, aes(mya, estimate), inherit.aes = FALSE,
+               shape = 18, size = 3.5, colour = "grey30") +
+    geom_segment(data = mya_labels, aes(x = mya, xend = mya, y = 101, yend = 105),
+                 inherit.aes = FALSE, colour = "grey50", linewidth = 0.3) +
+    geom_text(data = mya_labels, aes(mya, 107, label = label),
+              inherit.aes = FALSE, angle = 60, hjust = 0, vjust = 0.3,
+              size = 3, colour = "grey30") +
+    facet_wrap(~analysis, nrow = 1, labeller = as_labeller(panel_lab)) +
+    scale_colour_manual(values = method_cols, name = "Method") +
+    scale_fill_manual(values = method_cols, guide = "none") +
+    scale_size_continuous(name = "GO terms per backend\n(thousands)", range = c(1.5, 5)) +
+    scale_x_continuous(breaks = c(0, 6, 21, 90, 450, 700), trans = "pseudo_log",
+                       expand = expansion(mult = c(0.04, 0.04))) +
+    scale_y_continuous(limits = c(0, 160), breaks = seq(0, 100, 25)) +
+    coord_cartesian(clip = "off") +
+    labs(x = "Approximate pairwise divergence time (MYA, log scale)",
+         y = "Top-1 GO recovery (%)",
+         title = "GO pathway recovery vs divergence time",
+         subtitle = "Mean over species pairs (BP, MF, CC pooled); ribbons = 95% bootstrap CI over species pairs") +
+    theme_minimal(base_size = 12) +
+    theme(panel.grid.minor = element_blank(),
+          axis.line = element_line(colour = "grey70", linewidth = 0.4),
+          axis.text.x = element_text(size = 8),
+          strip.text = element_markdown(size = 11, lineheight = 1.2),
+          panel.spacing = unit(45, "pt"),
+          plot.margin = margin(5, 50, 5, 5),
+          legend.position = "bottom") +
+    guides(colour = guide_legend(override.aes = list(linewidth = 1.2)),
+           size = guide_legend(override.aes = list(colour = "grey40")))
+ggsave("../figures/fig_divergence.pdf", p_div, width = 14, height = 7)
+```
+
+### Do the conclusions depend on the rounded divergence times?
+
+```{r divergence_times, eval=FALSE}
+## Needs the objects from `functions`.
+taxon <- c(human = 9606, chimp = 9598, macaque = 9544, mouse = 10090,
+           rat = 10116, zebrafish = 7955, fly = 7227, worm = 6239)
+timetree <- as.data.table(t(combn(names(taxon), 2)))
+setnames(timetree, c("a", "b"))
+timetree <- timetree[, {
+    Sys.sleep(1.5)
+    x <- fread(text = httr::content(httr::RETRY(
+        "GET", sprintf("https://timetree.org/api/pairwise/%d/%d",
+                       taxon[[a]], taxon[[b]])), as = "text", encoding = "UTF-8"))
+    .(label = get_mya(a, b), estimate = x$precomputed_age,
+      lo = x$precomputed_ci_low, hi = x$precomputed_ci_high,
+      ## 0 = no separate adjusted estimate
+      adjusted = fifelse(x$adjusted_age > 0, x$adjusted_age, x$precomputed_age))
+}, by = .(a, b)]
+print(unique(timetree[, !c("a", "b")])[order(label)], digits = 3)
+
+full <- fread("data/bench_go_allpairs_full.csv.gz")
+by_pair <- full[, .(top1 = 100 * mean(rank == 1)), by = .(source, target, method)]
+both_ways <- rbind(timetree, copy(timetree)[, c("a", "b") := .(b, a)])
+by_pair <- by_pair[both_ways, on = .(source = a, target = b), nomatch = NULL]
+print(by_pair[, .(pairs = .N,
+                  rho_label = cor(label, top1, method = "spearman"),
+                  rho_estimate = cor(estimate, top1, method = "spearman"),
+                  rho_adjusted = cor(adjusted, top1, method = "spearman")),
+              by = method], digits = 3)
+```
+
+## Numbers quoted in the paper
+
+```{r paper_numbers, eval=FALSE}
+library(data.table)
+full <- fread("data/bench_go_allpairs_full.csv.gz")
+experimental <- fread("data/bench_go_experimental.csv.gz")
+within <- fread("data/bench_go_within_species.csv.gz")
+within <- within[!id_format %in% c("SYMBOL", "ENTREZID")]
+full[, mya := get_mya(source, target)]
+experimental[, mya := get_mya(source, target)]
+pct <- function(x) round(100 * mean(x), 1)
+
+## Denominators
+cat("cross-species conversions (pair x term x backend):", nrow(full), "\n")
+cat("distinct pair x term combinations:",
+    uniqueN(full, by = c("source", "target", "ontology", "go_term")), "\n")
+cat("within-species baseline rows:", nrow(within), "top-1:",
+    round(100 * mean(within$rank == 1, na.rm = FALSE), 2), "\n")
+print(full[, .(pairs = uniqueN(paste(source, target)), conversions = .N), by = method])
+
+## Recovery by divergence time: mean of species pairs, range of pairs,
+## and pooled over terms
+by_pair <- full[, .(top1 = 100 * mean(rank == 1), n = .N),
+                by = .(mya, source, target, method)]
+print(by_pair[, .(pair_mean = round(mean(top1), 1), min = round(min(top1), 1),
+                  max = round(max(top1), 1),
+                  term_pooled = round(sum(top1 * n) / sum(n), 1),
+                  pairs = .N, terms = sum(n)), keyby = .(method, mya)])
+print(full[method == "gprofiler", .(top1 = pct(rank == 1), n = .N),
+           keyby = .(ontology, mya)] |> dcast(ontology ~ mya, value.var = "top1"))
+## Rank correlation between divergence and recovery across pairs
+print(by_pair[, .(spearman = round(cor(mya, top1, method = "spearman"), 2),
+                  pairs = .N), by = method])
+print(by_pair[mya <= 90, .(spearman = round(cor(mya, top1, method = "spearman"), 2),
+                           pairs = .N), by = method])
+## Are MF and CC recovered better than BP? (pairs at 450 and 700 MYA)
+print(full[, .(top1 = pct(rank == 1), n = .N), keyby = .(mya, ontology, method)] |>
+    dcast(mya + method ~ ontology, value.var = "top1"))
+
+## Human -> species: range over backends and ontologies
+h <- full[source == "human", .(top1 = 100 * mean(rank == 1),
+                               top5 = 100 * mean(rank <= 5), n = .N),
+          by = .(target, method, ontology)]
+print(h[, .(top1_min = round(min(top1), 1), top1_max = round(max(top1), 1),
+            top5_min = round(min(top5), 1), top5_max = round(max(top5), 1),
+            terms = sum(n[method == "gprofiler"])), by = target])
+print(full[source == "human", .(top1 = pct(rank == 1), n = .N),
+           by = .(target, ontology, method)] |>
+    dcast(target + ontology + n ~ method, value.var = "top1"))
+
+## Direction matters as much as the backend
+print(by_pair[method == "gprofiler" & (source == "human" | target == "human"),
+              .(source, target, top1 = round(top1, 1), n)])
+
+## Experimental evidence only, and the control with as few annotations
+print(experimental[, .(top1 = pct(rank == 1), top10 = pct(rank <= 10),
+                       median_rank = as.double(median(rank)),
+                       median_targets = as.double(median(n_target_sets)), n = .N),
+                   keyby = .(evidence, method, mya)])
+print(experimental[, .(top1 = 100 * mean(rank == 1)),
+                   by = .(evidence, mya, source, target, method)][
+    , .(pair_mean = round(mean(top1), 1), min = round(min(top1), 1),
+        max = round(max(top1), 1), pairs = .N), keyby = .(evidence, method, mya)])
+```

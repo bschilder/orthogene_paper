@@ -1,0 +1,13 @@
+species_set,test,method,n_species,median_s,min_s,max_s
+all,all_genes(),babelgene,13,1,0.95,1.3
+all,all_genes(),gprofiler,19,2.2,1.1,5.8
+all,all_genes(),homologene,20,0.0051,0.0044,0.0058
+all,convert_orthologs(),babelgene,13,0.11,0.047,0.14
+all,convert_orthologs(),gprofiler,19,7.2,1.8,23
+all,convert_orthologs(),homologene,20,0.1,0.079,0.16
+common,all_genes(),babelgene,12,1.1,0.96,1.3
+common,all_genes(),gprofiler,12,2.3,1.4,5.8
+common,all_genes(),homologene,12,0.0053,0.0046,0.0058
+common,convert_orthologs(),babelgene,12,0.11,0.047,0.14
+common,convert_orthologs(),gprofiler,12,8.2,2.3,23
+common,convert_orthologs(),homologene,12,0.12,0.089,0.16

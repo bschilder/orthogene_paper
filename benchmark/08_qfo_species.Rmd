@@ -1,0 +1,448 @@
+---
+title: "08: Cross-method agreement on six mammals (QfO reference species)"
+output: rmarkdown::html_vignette
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=TRUE, warning=FALSE)
+```
+
+Agreement between the three backends for six mammals that are in the Quest for
+Orthologs (QfO) reference proteome collection. Only the *species* come from
+QfO. No QfO gold-standard homologs are used, so this measures agreement between
+backends, not accuracy. Paths are relative to `benchmark`.
+
+A mapping is a unique (species gene, human gene) pair of symbols. `"N/A"`
+(g:Profiler, gene not mapped) and blank names (babelgene, unnamed gene) are not
+mappings and are removed. The column `gprofiler_organism` gives the g:Profiler genome
+of each species (cow is `btaurus`).
+
+**The backends are not independent.** babelgene redistributes HCOP. Its table
+(babelgene 22.9) lists 14 distinct sources, including Ensembl and HomoloGene, and 2
+to 12 of them per pair. g:Profiler uses
+Ensembl homologs. A babelgene pair "confirmed" by g:Profiler can therefore be
+the same Ensembl record twice. Because every pair has at least two sources, ignoring the
+shared source alone would change nothing. `pct_supported_loo` (leave one source out) accepts an agreement with
+babelgene only if the pair would still have two sources without the shared one:
+without Ensembl when babelgene is compared with gprofiler, without HomoloGene when
+it is compared with homologene. The remaining sources still share genome
+annotations and sequences, so this is an upper bound on independent support. The
+comparison of gprofiler with homologene (`pct_supported_by_*`) does not involve
+babelgene at all.
+
+**Confirmed or just not covered?** A pair also counts as unconfirmed when no other
+backend maps the gene, for example because it does not know the symbol.
+`pct_supported_testable` uses only pairs whose input gene is mapped by at least
+one other backend.
+
+**Input genes.** The main columns use all HomoloGene gene symbols of the species
+(as in the paper). That list favours `homologene`, because the other backends are
+asked about symbols from a 2014 table. The `_union_input` columns repeat the
+analysis with a neutral input: the union of the gene symbols listed by all three
+backends (Ensembl IDs that g:Profiler lists for unnamed genes are left out, because
+homologene and babelgene cannot be queried with them here). `all_genes()` asks
+g:Profiler for chromosomes only, so genes on unplaced scaffolds and the mitochondrial
+genome are in the union only if another backend lists them.
+
+**Updated HomoloGene table.** The homologene package also ships `homologeneData2`,
+the same homology groups with updated gene IDs and symbols. orthogene uses the
+original table. The neutral-input analysis is repeated with the updated one, to see
+how much of the result is due to outdated symbols.
+
+Numbers quoted in the paper that are not in the two main files (means over the six
+species, P values, symbols that only HomoloGene lists, HCOP sources) are saved in
+`data/bench_consensus_extras.csv`.
+
+```{r helpers, eval=FALSE}
+library(data.table)
+
+## ---- Save single numbers ---------------------------------------------------
+## Rows of the same `source` are replaced, so every chunk can be rerun alone
+save_extras <- function(x, src, path = "data/bench_consensus_extras.csv") {
+    x <- data.table(source = src, x)
+    x[, run_date := as.character(run_date)]
+    if (file.exists(path)) {
+        old <- fread(path, na.strings = "",
+                     colClasses = list(character = "run_date"))
+        x <- rbind(old[old$source != src], x, fill = TRUE)
+    }
+    fwrite(x[order(x$source)], path)
+}
+num_row <- function(metric, n, total, species = NA, method = NA, value = NULL,
+                    unit = "%", description = NA) {
+    data.table(metric, species, method, n, total,
+               value = if (is.null(value)) round(100 * n / total, 2) else value,
+               unit, description)
+}
+```
+
+```{r run, eval=FALSE}
+## Needs `helpers`
+source("load_orthogene.R")
+library(data.table)
+
+methods_list <- c("gprofiler", "homologene", "babelgene")
+qfo_species <- c("Pan troglodytes", "Macaca mulatta", "Bos taurus",
+                 "Canis lupus familiaris", "Mus musculus",
+                 "Rattus norvegicus")
+is_blank <- function(x) is.na(x) | x == ""
+
+## Retry with increasing waits; stop if a backend keeps failing, so that a
+## failed query cannot be mistaken for "no mappings".
+with_retry <- function(f, tries = 4) {
+    for (i in seq_len(tries)) {
+        res <- tryCatch(f(), error = identity)
+        if (!inherits(res, "error")) return(res)
+        Sys.sleep(5 * i)
+    }
+    stop(res)
+}
+
+## Unique named pairs; babelgene sources are pooled per pair.
+## Attribute "recognised": input symbols that g:Profiler knows, also as an alias
+map_pairs <- function(genes, species, method, ...) {
+    raw <- as.data.table(with_retry(function() map_orthologs(
+        genes = genes, input_species = species, output_species = "human",
+        method = method, verbose = FALSE, ...)))
+    recognised <- if (method == "gprofiler") unique(as.character(
+        raw$input_gene[!orthogene:::find_all_nas(raw$input_ensg)]))
+    raw <- raw[!is_blank(input_gene) &
+                   !orthogene:::find_all_nas(ortholog_gene)]
+    if (!"support" %in% names(raw)) raw[, support := NA_character_]
+    out <- raw[, .(support = paste(unique(support), collapse = "|")),
+               by = .(input_gene = as.character(input_gene),
+                      ortholog_gene = as.character(ortholog_gene))]
+    stopifnot(all(out$input_gene %in% genes))
+    out[, id := paste(input_gene, ortholog_gene, sep = "\r")]
+    setattr(out, "recognised", recognised)
+    out[]
+}
+
+## TRUE if babelgene would still list the pair (>= 2 sources) without `src`
+kept_without <- function(support, src) {
+    vapply(strsplit(support, "|", fixed = TRUE), function(x)
+        length(setdiff(x, c(src, "NA", ""))) >= 2, logical(1))
+}
+
+## ---- Map -------------------------------------------------------------------
+## force = TRUE: gene lists cached by older versions of the package are incomplete
+all_symbols <- function(sp, m) {
+    d <- as.data.table(with_retry(function()
+        all_genes(sp, method = m, force = TRUE, verbose = FALSE)))
+    ## g:Profiler gives unnamed genes their Ensembl ID as name
+    if (m == "gprofiler") d <- d[Gene.Symbol != target]
+    g <- unique(as.character(d$Gene.Symbol))
+    g[!is_blank(g)]
+}
+gp_version <- gprofiler2::get_version_info()$gprofiler_version
+run_date <- as.character(Sys.Date())
+qfo <- lapply(setNames(qfo_species, qfo_species), function(sp) {
+    message("==== ", sp)
+    Sys.sleep(1)  # be polite to g:Profiler
+    lists <- lapply(setNames(methods_list, methods_list), all_symbols, sp = sp)
+    genes_union <- unique(unlist(lists, use.names = FALSE))
+    ## Mapping is done gene by gene, so map the union once and subset
+    maps <- lapply(setNames(methods_list, methods_list), function(m)
+        map_pairs(genes_union, sp, m))
+    list(genes = list(homologene = lists$homologene, union = genes_union),
+         lists = lists, maps = maps,
+         homologene_updated = map_pairs(genes_union, sp, "homologene",
+                                        db = homologene::homologeneData2))
+})
+## All species must come from the same g:Profiler database
+stopifnot(gprofiler2::get_version_info()$gprofiler_version == gp_version)
+gp_organism <- map_species(qfo_species, method = "gprofiler",
+                           output_format = "id", verbose = FALSE)
+
+## ---- Agreement ---------------------------------------------------------------
+pairwise_stats <- function(maps) {
+    cmb <- list(c("gprofiler", "homologene"), c("gprofiler", "babelgene"),
+                c("homologene", "babelgene"))
+    rbindlist(lapply(cmb, function(k) {
+        a <- maps[[k[1]]]; b <- maps[[k[2]]]
+        i <- length(intersect(a$id, b$id)); u <- length(union(a$id, b$id))
+        ## Same, for genes that both methods map: removes coverage differences
+        both <- intersect(a$input_gene, b$input_gene)
+        a2 <- a[input_gene %in% both]$id; b2 <- b[input_gene %in% both]$id
+        data.table(method1 = k[1], method2 = k[2],
+                   n_method1 = nrow(a), n_method2 = nrow(b),
+                   n_intersect = i, n_union = u, jaccard = round(i / u, 4),
+                   n_genes_both = length(both),
+                   jaccard_genes_both = round(
+                       length(intersect(a2, b2)) / length(union(a2, b2)), 4))
+    }))
+}
+support_stats <- function(maps, n_input) {
+    g <- maps$gprofiler; h <- maps$homologene; b <- maps$babelgene
+    b_not_ens <- b$id[kept_without(b$support, "Ensembl")]
+    b_not_hom <- b$id[kept_without(b$support, "HomoloGene")]
+    loo <- list(
+        gprofiler = g$id %in% h$id | g$id %in% b_not_ens,
+        homologene = h$id %in% g$id | h$id %in% b_not_hom,
+        babelgene = (b$id %in% g$id & b$id %in% b_not_ens) |
+            (b$id %in% h$id & b$id %in% b_not_hom))
+    rbindlist(lapply(methods_list, function(m) {
+        x <- maps[[m]]
+        by <- lapply(setNames(methods_list, methods_list), function(o)
+            if (o == m) rep(NA, nrow(x)) else x$id %in% maps[[o]]$id)
+        ok <- Reduce(`|`, by[setdiff(methods_list, m)])
+        testable <- x$input_gene %in% unlist(lapply(
+            maps[setdiff(methods_list, m)], `[[`, "input_gene"))
+        pc <- function(v) round(100 * sum(v) / nrow(x), 2)
+        data.table(method = m, n_mappings = nrow(x), n_supported = sum(ok),
+                   pct_supported = pc(ok),
+                   n_testable = sum(testable),
+                   pct_supported_testable =
+                       round(100 * sum(ok) / sum(testable), 2),
+                   n_input_genes = n_input,
+                   n_genes_mapped = uniqueN(x$input_gene),
+                   pct_input_mapped = round(
+                       100 * uniqueN(x$input_gene) / n_input, 2),
+                   pct_supported_by_gprofiler = pc(by$gprofiler),
+                   pct_supported_by_homologene = pc(by$homologene),
+                   pct_supported_by_babelgene = pc(by$babelgene),
+                   n_supported_loo = sum(loo[[m]]),
+                   pct_supported_loo = pc(loo[[m]]),
+                   pct_babelgene_lists_ensembl = if (m == "babelgene")
+                       pc(grepl("Ensembl", b$support)) else NA_real_,
+                   pct_babelgene_lists_homologene = if (m == "babelgene")
+                       pc(grepl("HomoloGene", b$support)) else NA_real_)
+    }))
+}
+
+run_input <- function(which_input) lapply(qfo, function(x) {
+    g <- x$genes[[which_input]]
+    maps <- lapply(x$maps, function(d) d[input_gene %in% g])
+    list(pairwise = pairwise_stats(maps),
+         support = support_stats(maps, length(g)))
+})
+res_h <- run_input("homologene"); res_u <- run_input("union")
+pull <- function(res, what) rbindlist(lapply(res, `[[`, what),
+                                      idcol = "species")
+
+pw <- pull(res_h, "pairwise"); pw_u <- pull(res_u, "pairwise")
+stopifnot(identical(pw[, .(species, method1, method2)],
+                    pw_u[, .(species, method1, method2)]))
+pw[, `:=`(jaccard_union_input = pw_u$jaccard,
+          jaccard_genes_both_union_input = pw_u$jaccard_genes_both,
+          gprofiler_organism = gp_organism[species],
+          gprofiler_version = gp_version, run_date = run_date)]
+sup <- pull(res_h, "support"); sup_u <- pull(res_u, "support")
+stopifnot(identical(sup[, .(species, method)], sup_u[, .(species, method)]))
+sup[, `:=`(n_input_genes_union_input = sup_u$n_input_genes,
+           n_mappings_union_input = sup_u$n_mappings,
+           n_genes_mapped_union_input = sup_u$n_genes_mapped,
+           n_supported_union_input = sup_u$n_supported,
+           pct_supported_union_input = sup_u$pct_supported,
+           pct_supported_loo_union_input = sup_u$pct_supported_loo,
+           n_testable_union_input = sup_u$n_testable,
+           pct_supported_testable_union_input = sup_u$pct_supported_testable,
+           gprofiler_organism = gp_organism[species],
+           gprofiler_version = gp_version, run_date = run_date)]
+fwrite(pw, "data/bench_qfo_pairwise.csv.gz")
+fwrite(sup, "data/bench_qfo_support.csv.gz")
+
+## ---- Means over the six species ----------------------------------------------
+means <- function(d, by_cols) {
+    num <- names(d)[vapply(d, is.numeric, NA)]
+    d <- copy(d)[, (num) := lapply(.SD, as.numeric), .SDcols = num]
+    long <- melt(d, id.vars = c("species", by_cols), variable.name = "metric",
+                 measure.vars = num)[!is.na(value)]
+    long[, method := do.call(paste, c(.SD, sep = "+")), .SDcols = by_cols]
+    long[, .(value = round(mean(value), 4), min = min(value), max = max(value),
+             n = NA_integer_, total = .N, species = "mean of 6 mammals",
+             unit = fcase(grepl("^pct", metric), "%",
+                          grepl("^jaccard", metric), "Jaccard",
+                          default = "count"),
+             description = "total = number of species"),
+         by = .(metric = as.character(metric), method)]
+}
+m6 <- rbind(means(pw, c("method1", "method2")), means(sup, "method"))
+print(dcast(m6, metric ~ method, value.var = "value"))
+
+## ---- Mappings that only homologene returns --------------------------------------
+## Is the gene unmapped because the others do not list the symbol? Two tests: not
+## in the gene lists of g:Profiler and babelgene (ignoring case), or not recognised
+## by g:Profiler at all (not even as an alias) and not listed by babelgene.
+hom_only <- rbindlist(lapply(names(qfo), function(sp) {
+    m <- qfo[[sp]]$maps; l <- lapply(qfo[[sp]]$lists, toupper)
+    h <- m$homologene
+    untested <- !h$input_gene %in% c(m$gprofiler$input_gene,
+                                     m$babelgene$input_gene)
+    sym <- toupper(h$input_gene[untested])
+    inp <- toupper(qfo[[sp]]$genes$homologene)
+    rec <- toupper(attr(m$gprofiler, "recognised"))
+    rbind(
+        num_row("input_symbols_not_in_gprofiler_list",
+                sum(!inp %in% l$gprofiler), length(inp), sp,
+                description = "HomoloGene symbols not in g:Profiler's gene list"),
+        num_row("input_symbols_not_recognised_by_gprofiler",
+                sum(!inp %in% rec), length(inp), sp,
+                description = "HomoloGene symbols g:Profiler does not recognise"),
+        num_row("homologene_pairs_gene_mapped_by_no_other_backend",
+                sum(untested), nrow(h), sp, "homologene",
+                description = "Share of homologene's pairs"),
+        num_row("homologene_only_symbol_not_listed",
+                sum(!sym %in% c(l$gprofiler, l$babelgene)), length(sym), sp,
+                "homologene", description = paste(
+                    "Share of those pairs whose symbol is in neither",
+                    "g:Profiler's nor babelgene's gene list")),
+        num_row("homologene_only_symbol_not_recognised",
+                sum(!sym %in% c(rec, l$babelgene)), length(sym), sp,
+                "homologene", description = paste(
+                    "As above, but g:Profiler does not recognise the symbol",
+                    "at all, not even as an alias")))
+}))
+hom_only <- rbind(hom_only, hom_only[, .(
+    species = "all 6 mammals (pooled)", n = sum(n), total = sum(total),
+    value = round(100 * sum(n) / sum(total), 2)),
+    by = .(metric, method, unit, description)], use.names = TRUE)
+
+## ---- Neutral input with the updated HomoloGene table ----------------------------
+updated <- rbindlist(lapply(names(qfo), function(sp) {
+    m <- qfo[[sp]]$maps
+    m$homologene <- qfo[[sp]]$homologene_updated
+    data.table(species = sp, support_stats(m, length(qfo[[sp]]$genes$union)))
+}))
+updated <- means(updated[, .(species, method, n_mappings, n_genes_mapped,
+                             pct_supported, pct_supported_testable)], "method")
+updated[, `:=`(metric = paste0(metric, "_union_input_homologeneData2"),
+               description = paste("homologene with its updated table;",
+                                   "total = number of species"))]
+
+## ---- Sources of babelgene (HCOP) ------------------------------------------------
+orths <- babelgene:::orthologs_df
+src_list <- strsplit(orths$support, "|", fixed = TRUE)
+src_n <- sort(table(unlist(src_list)), decreasing = TRUE)
+hcop <- rbind(
+    num_row("hcop_sources", NA, NA, method = "babelgene",
+            value = length(src_n), unit = "count", description = paste(
+                "Distinct sources in babelgene",
+                packageVersion("babelgene"))),
+    num_row("hcop_sources_per_pair_min", NA, NA, method = "babelgene",
+            value = min(lengths(src_list)), unit = "count"),
+    num_row("hcop_sources_per_pair_max", NA, NA, method = "babelgene",
+            value = max(lengths(src_list)), unit = "count"),
+    num_row("hcop_rows_listing_source", as.integer(src_n), nrow(orths),
+            method = names(src_n),
+            description = "Share of all rows in babelgene's table, 19 species"))
+stopifnot(length(unique(orths$taxon_id)) == 19)
+
+save_extras(cbind(rbind(m6, hom_only, updated, hcop, fill = TRUE),
+                  gprofiler_version = gp_version, run_date = run_date),
+            src = "08 run")
+```
+
+Significance brackets are exact paired Wilcoxon signed-rank tests over the six
+species, not adjusted for multiple testing. With n = 6 the smallest possible
+two-sided P value is 0.031.
+
+```{r plot, eval=FALSE}
+library(data.table)
+library(ggplot2)
+library(patchwork)
+library(ggpubr)
+
+method_cols <- c(babelgene = "#87CEEB", gprofiler = "#F5A623",
+                 homologene = "#4A3B8F")
+pw <- fread("data/bench_qfo_pairwise.csv.gz")
+sup <- fread("data/bench_qfo_support.csv.gz")
+base <- theme_minimal(base_size = 11) +
+    theme(panel.grid.minor = element_blank(), legend.position = "none")
+
+## Exact paired Wilcoxon test for every pair of groups
+paired_tests <- function(d, x, y, y_start, y_step) {
+    d <- copy(d)[order(species)]
+    lv <- levels(d[[x]])
+    cmb <- combn(lv, 2, simplify = FALSE)
+    cmb <- cmb[order(vapply(cmb, function(k) diff(match(k, lv)), 1L))]
+    rbindlist(lapply(seq_along(cmb), function(i) {
+        a <- d[d[[x]] == cmb[[i]][1]]; b <- d[d[[x]] == cmb[[i]][2]]
+        stopifnot(identical(a$species, b$species))
+        p <- wilcox.test(a[[y]], b[[y]], paired = TRUE)$p.value
+        data.table(group1 = cmb[[i]][1], group2 = cmb[[i]][2], p = p,
+                   label = sprintf("P = %.3f", p),
+                   y.position = y_start + (i - 1) * y_step)
+    }))
+}
+
+## Panel a: pairwise Jaccard
+pw[, pair := factor(paste0(method1, " vs\n", method2))]
+ta <- paired_tests(pw, "pair", "jaccard", max(pw$jaccard) + 0.02, 0.035)
+p_a <- ggplot(pw, aes(pair, jaccard)) +
+    geom_boxplot(aes(fill = pair), width = 0.6, alpha = 0.7,
+                 outlier.shape = NA) +
+    geom_line(aes(group = species), colour = "grey70", linewidth = 0.3) +
+    geom_point(size = 1.6, alpha = 0.8) +
+    stat_pvalue_manual(ta, label = "label", size = 3, tip.length = 0.01) +
+    scale_fill_manual(values = c("#66C2A5", "#FC8D62", "#8DA0CB")) +
+    labs(title = "Pairwise agreement", x = NULL, y = "Jaccard similarity") +
+    base
+
+## Panel b: pairs confirmed by at least one other backend, as % of all pairs
+## and as % of the pairs whose gene another backend maps
+sup[, method := factor(method, names(method_cols))]
+ab_lv <- c("All mappings", "Gene mapped by another backend")
+conf <- rbind(
+    sup[, .(species, method, denom = ab_lv[1],
+            pct = 100 * n_supported / n_mappings)],
+    sup[, .(species, method, denom = ab_lv[2],
+            pct = 100 * n_supported / n_testable)])
+tb <- rbindlist(lapply(ab_lv, function(k) data.table(
+    denom = k, paired_tests(conf[denom == k], "method", "pct", 101, 2.8))))
+conf[, denom := factor(denom, ab_lv)]
+tb[, denom := factor(denom, ab_lv)]
+p_b <- ggplot(conf, aes(method, pct)) +
+    geom_boxplot(aes(fill = method), width = 0.6, alpha = 0.7,
+                 outlier.shape = NA) +
+    geom_line(aes(group = species), colour = "grey70", linewidth = 0.3) +
+    geom_point(size = 1.4, alpha = 0.8) +
+    stat_pvalue_manual(tb, label = "label", size = 2.7, tip.length = 0.01) +
+    facet_wrap(~denom, nrow = 1) +
+    scale_fill_manual(values = method_cols) +
+    scale_y_continuous(breaks = seq(0, 100, 10)) +
+    labs(title = "Mappings confirmed by another backend", x = NULL,
+         y = "% confirmed") +
+    base
+
+## Panel c: coverage for both input lists
+cov <- melt(sup, id.vars = c("species", "method"),
+            measure.vars = c("n_mappings", "n_mappings_union_input"),
+            variable.name = "input", value.name = "n")
+cov[, input := factor(input, c("n_mappings", "n_mappings_union_input"),
+    c("Input: HomoloGene gene list",
+      "Input: union of the gene lists of all three backends"))]
+p_c <- ggplot(cov, aes(n, species, fill = method)) +
+    geom_col(position = position_dodge(width = 0.8), width = 0.75,
+             alpha = 0.85) +
+    facet_wrap(~input, nrow = 1) +
+    scale_fill_manual("Method", values = method_cols) +
+    scale_x_continuous(labels = scales::comma,
+                       expand = expansion(mult = c(0, 0.06))) +
+    labs(title = "Coverage per species",
+         x = "Homolog mappings to human (gene pairs)", y = NULL) +
+    base + theme(legend.position = "bottom",
+                 axis.text.y = element_text(face = "italic"),
+                 panel.spacing.x = unit(2.5, "lines"))
+
+## P values. save_extras() is defined in the `helpers` chunk
+tests <- rbind(data.table(metric = "wilcoxon_jaccard", ta),
+               data.table(metric = "wilcoxon_pct_supported",
+                          tb[denom == ab_lv[1], !"denom"]),
+               data.table(metric = "wilcoxon_pct_supported_testable",
+                          tb[denom == ab_lv[2], !"denom"]))
+print(tests)
+save_extras(tests[, .(
+    metric, species = "6 mammals",
+    method = gsub("\n", " ", paste(group1, "|", group2)), n = NA, total = 6L,
+    value = p, unit = "P", description = paste(
+        "Exact paired Wilcoxon test, two-sided, unadjusted;",
+        "total = number of species"),
+    gprofiler_version = sup$gprofiler_version[1], run_date = sup$run_date[1])],
+    src = "08 plot")
+ggsave("../figures/fig_qfo_benchmark.pdf",
+       ((p_a | p_b) + plot_layout(widths = c(1, 1.7))) / free(p_c) +
+           plot_annotation(tag_levels = "a") &
+           theme(plot.tag = element_text(face = "bold")),
+       width = 11, height = 8.5, device = cairo_pdf)
+```

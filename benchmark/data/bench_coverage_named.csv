@@ -1,0 +1,21 @@
+species,gprofiler,gprofiler_named,babelgene,homologene,pct_named
+Homo sapiens,41093,41093,20205,19129,100
+Pan troglodytes,27207,20097,18726,18703,73.9
+Macaca mulatta,28546,18000,18148,16816,63.1
+Canis lupus familiaris,28699,17346,17234,18117,60.4
+Bos taurus,35835,18433,18318,18796,51.4
+Mus musculus,77905,56052,20074,21207,71.9
+Rattus norvegicus,41947,23331,18817,20616,55.6
+Gallus gallus,29227,14700,13343,14594,50.3
+Xenopus (Silurana) tropicalis,22889,15478,15094,18382,67.6
+Danio rerio,27738,25125,19780,20895,90.6
+Drosophila melanogaster,24164,23683,8469,8436,98
+Anopheles gambiae,12722,1880,,8428,14.8
+Caenorhabditis elegans,46193,43415,7719,7545,94
+Arabidopsis thaliana,32299,10648,,19013,33
+Oryza sativa,37519,9472,,16106,25.2
+Saccharomyces cerevisiae,7072,5139,2914,4579,72.7
+Schizosaccharomyces pombe,7020,4562,3033,3018,65
+Eremothecium gossypii,4850,989,,3874,20.4
+Neurospora crassa,10418,1138,,5807,10.9
+Magnaporthe oryzae,12727,265,,6598,2.1

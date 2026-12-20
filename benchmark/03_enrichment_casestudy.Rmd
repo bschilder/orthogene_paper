@@ -1,0 +1,313 @@
+---
+title: "03: Enrichment case study (microglia markers)"
+output: rmarkdown::html_vignette
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=TRUE, warning=FALSE)
+```
+
+GO:BP enrichment of mouse microglia markers after conversion to human genes
+with each backend and non-1:1 strategy.
+
+* **Genes**: the 500 genes in `exp_mouse` (Zeisel et al., 2018) with the
+  largest *difference in mean expression* between microglia and the average of
+  the other six cell types. This is a difference of means on the untransformed
+  scale, not a fold-change. The `sensitivity` chunk repeats the analysis with a
+  fold-change ranking.
+* **Combinations**: 3 backends x 2 strategies, plus the multi-method consensus
+  (`method="all"`, `drop_both_species`), i.e. 7.
+* **Enrichment**: `gprofiler2::gost()`, GO:BP, FDR correction, all terms kept.
+  All queries are made in one session, so they share one g:Profiler release.
+
+Run from `benchmark`. Chunks must be run in order.
+
+```{r run, eval=FALSE}
+source("load_orthogene.R")
+library(gprofiler2)
+library(data.table)
+
+## gprofiler2 sets no timeout, so a stalled request would hang for ever
+assign("rcurl_opts",
+       c(as.list(gprofiler2:::gp_globals$rcurl_opts), timeout=120),
+       envir=gprofiler2:::gp_globals)
+
+## Retry with backoff, then stop. Failures are never dropped silently.
+with_retry <- function(f, tries=5) {
+    for (k in seq_len(tries)) {
+        res <- tryCatch(f(), error=function(e) e)
+        if (!inherits(res, "error")) return(res)
+        message("Attempt ", k, " failed: ", conditionMessage(res))
+        Sys.sleep(5 * 2^(k - 1))
+    }
+    stop("Request failed after ", tries, " attempts")
+}
+
+#### Select marker genes ####
+data("exp_mouse")
+mat <- as.matrix(exp_mouse)
+target <- mat[, "microglia"]
+others <- rowMeans(mat[, setdiff(colnames(mat), "microglia")])
+mean_diff <- target - others
+top_genes <- names(sort(mean_diff, decreasing=TRUE))[seq_len(500)]
+
+#### Convert with each backend/strategy ####
+combos <- rbind(
+    CJ(method=c("gprofiler","homologene","babelgene"),
+       strategy=c("drop_both_species","keep_both_species"), sorted=FALSE),
+    data.table(method="consensus", strategy="drop_both_species"))
+combos[, label := fifelse(method=="consensus", "consensus (dbs)",
+                          paste0(method, " (", strategy, ")"))]
+
+convert_set <- function(genes, method, strategy) {
+    with_retry(function() {
+        unname(convert_orthologs(
+            gene_df=genes, input_species="mouse", output_species="human",
+            method=if (method=="consensus") "all" else method,
+            non121_strategy=strategy, gene_output="dict", verbose=FALSE))
+    })
+}
+
+#### Enrichment (all terms, significant or not) ####
+enrich_set <- function(genes, organism="hsapiens") {
+    res <- with_retry(function() {
+        gost(query=unique(genes), organism=organism, sources="GO:BP",
+             significant=FALSE, correction_method="fdr")
+    })
+    Sys.sleep(1)
+    if (is.null(res)) stop("g:Profiler returned no terms")
+    as.data.table(res$result)[, .(term_id, term_name, p_value, term_size,
+        intersection_size, precision, recall, query_size,
+        effective_domain_size)]
+}
+
+enrich_combos <- function(genes) {
+    rbindlist(lapply(seq_len(nrow(combos)), function(i) {
+        conv <- convert_set(genes, combos$method[i], combos$strategy[i])
+        res <- enrich_set(conv)
+        res[, `:=`(method=combos$method[i], strategy=combos$strategy[i],
+                   label=combos$label[i], neg_log_p=-log10(p_value),
+                   n_input=length(genes), n_genes=length(unique(conv)))]
+        message(combos$label[i], ": ", length(unique(conv)), " genes, ",
+                sum(res$p_value < 0.05), " significant terms")
+        res
+    }))
+}
+
+version_info <- get_version_info("hsapiens")
+full_results <- enrich_combos(top_genes)
+full_results[, gprofiler_version := version_info$gprofiler_version]
+
+## Significant terms only
+sig_results <- full_results[p_value < 0.05, .(term_id, term_name, p_value,
+    term_size, intersection_size, method, strategy,
+    label=paste0(method, " (", strategy, ")"), query_size, n_genes,
+    gprofiler_version)]
+
+fwrite(sig_results, "data/bench_enrichment_terms.csv.gz")
+fwrite(full_results, "data/bench_enrichment_full.csv.gz")
+```
+
+Summary statistics. `precision` (the share of the query annotated to a term)
+is the effect size used in the paper. It depends strongly on term size, so
+fold enrichment (observed / expected overlap) is also reported.
+
+```{r stats, eval=FALSE}
+library(data.table)
+full <- fread("data/bench_enrichment_full.csv.gz")
+
+casestudy_stats <- function(full) {
+    full <- copy(full)
+    full[, fold := (intersection_size / query_size) /
+                   (term_size / effective_domain_size)]
+    sig_ids <- full[p_value < 0.05, unique(term_id)]
+    ## Term support across the 7 combinations
+    support <- full[p_value < 0.05, .(n_combos=uniqueN(label)), by=term_id]
+    ## Trapezoidal AUPRC against the majority rule (significant in >= 4 of 7)
+    truth <- support[n_combos >= 4, term_id]
+    auprc <- full[order(p_value), {
+        y <- term_id %in% truth
+        prec <- cumsum(y) / seq_along(y)
+        rec <- cumsum(y) / sum(y)
+        .(auprc=sum(diff(rec) * (head(prec, -1) + tail(prec, -1)) / 2),
+          n_truth_tested=sum(y))
+    }, by=label]
+    ## Spearman correlations between combinations
+    rho <- function(value, ids=NULL) {
+        wide <- dcast(full, term_id ~ label, value.var=value)
+        if (!is.null(ids)) wide <- wide[term_id %in% ids]
+        cor(as.matrix(wide[, -1]), use="pairwise.complete.obs",
+            method="spearman")
+    }
+    list(
+        per_combo=full[, .(n_genes=n_genes[1], query_size=query_size[1],
+            n_tested=.N, n_sig=sum(p_value < 0.05)), by=label],
+        n_sig_union=length(sig_ids), n_tested_union=uniqueN(full$term_id),
+        support=support[, .N, keyby=n_combos], n_truth=length(truth),
+        auprc=auprc,
+        rho_precision_sig=rho("precision", sig_ids),
+        rho_precision_all=rho("precision"),
+        rho_fold_sig=rho("fold", sig_ids),
+        rho_logp_sig=rho("neg_log_p", sig_ids),
+        rho_precision_termsize=full[term_id %in% sig_ids,
+            .(rho=cor(precision, term_size, method="spearman")), by=label])
+}
+stats03 <- casestudy_stats(full)
+print(stats03)
+
+## Within-backend (strategy) versus between-backend correlations
+summarise_rho <- function(r) {
+    labs <- rownames(r)
+    d <- as.data.table(as.table(r))[as.character(V1) < as.character(V2)]
+    d[, `:=`(m1=sub(" .*", "", V1), m2=sub(" .*", "", V2),
+             s1=sub(".*\\((.*)\\)", "\\1", V1),
+             s2=sub(".*\\((.*)\\)", "\\1", V2))]
+    d[, type := fcase(m1=="consensus" | m2=="consensus", "consensus vs backend",
+        m1==m2, "within backend (dbs vs kbs)",
+        s1==s2, "between backends, same strategy",
+        default="between backends, different strategy")]
+    d
+}
+for (nm in grep("^rho_(precision_(sig|all)|fold|logp)", names(stats03),
+                value=TRUE)) {
+    d <- summarise_rho(stats03[[nm]])
+    cat("\n", nm, "\n")
+    print(d[, .(n=.N, min=min(N), mean=mean(N), max=max(N)), by=type])
+    print(d[type=="within backend (dbs vs kbs)", .(m1, rho=N)])
+}
+```
+
+Sensitivity analyses: (1) a reference that needs no conversion (the same 500
+mouse genes tested against mouse GO:BP annotations), (2) ranking by
+fold-change, and (3) the same gene sets on the g:Profiler release used for the
+original analysis (Ensembl 113), which separates database changes from changes
+in `orthogene`. The
+comparison with native mouse enrichment is saved in
+`data/bench_sensitivity.csv`; the other results are printed, not saved.
+
+```{r sensitivity, eval=FALSE}
+#### 1. Native mouse enrichment as an external reference ####
+native <- enrich_set(top_genes, organism="mmusculus")
+native_sig <- native[p_value < 0.05, term_id]
+cat("Native mouse: query size", native$query_size[1], "tested", nrow(native),
+    "significant", length(native_sig), "\n")
+native_cmp <- full_results[, {
+    sig <- term_id[p_value < 0.05]
+    j <- merge(.SD, native[, .(term_id, np=-log10(p_value), nprec=precision)],
+               by="term_id")[term_id %in% union(sig, native_sig)]
+    .(n_sig=length(sig), shared=length(intersect(sig, native_sig)),
+      recall=length(intersect(sig, native_sig)) / length(native_sig),
+      precision_vs_native=length(intersect(sig, native_sig)) / length(sig),
+      jaccard=length(intersect(sig, native_sig)) /
+          length(union(sig, native_sig)),
+      rho_logp=cor(j$neg_log_p, j$np, method="spearman"),
+      rho_precision=cor(j$precision, j$nprec, method="spearman"),
+      mean_dlogp=mean(j$neg_log_p - j$np), n=nrow(j))
+}, by=label, .SDcols=c("term_id", "neg_log_p", "precision", "p_value")]
+print(native_cmp)
+#### Save: replace these rows, keep those of the other benchmarks ####
+save_sensitivity <- function(x, file="data/bench_sensitivity.csv") {
+    x <- x[, .(analysis, benchmark, backend, setting, value=round(value, 4),
+               n=as.integer(n))]
+    key <- c("analysis", "benchmark", "backend", "setting")
+    stopifnot(!anyDuplicated(x, by=key), !anyNA(x))
+    if (file.exists(file)) x <- rbind(fread(file)[!x, on=key], x)
+    fwrite(x[order(analysis, benchmark, backend, setting)], file)
+}
+save_sensitivity(melt(native_cmp[, .(label, jaccard, rho_logp, n)],
+    id.vars=c("label", "n"), variable.name="what", variable.factor=FALSE)[, .(
+    analysis="native_mouse_enrichment", backend=sub(" .*", "", label),
+    benchmark=c(jaccard="03 microglia: Jaccard of significant terms",
+                rho_logp="03 microglia: Spearman rho of -log10 p")[what],
+    setting=label, value, n)])
+
+#### 2. Rank by fold-change instead (pseudocount 0.1) ####
+log_fc <- log2((target + 0.1) / (others + 0.1))
+top_fc <- names(sort(log_fc, decreasing=TRUE))[seq_len(500)]
+cat("Genes shared by both rankings:", length(intersect(top_fc, top_genes)), "\n")
+stats_fc <- casestudy_stats(enrich_combos(top_fc))
+print(stats_fc[c("per_combo", "n_sig_union", "support", "auprc",
+                 "rho_precision_sig", "rho_precision_all")])
+
+#### 3. Same analysis on the archived Ensembl 113 release ####
+live_url <- get_base_url()
+set_base_url("https://biit.cs.ut.ee/gprofiler_archive3/e113_eg59_p19")
+stats_e113 <- casestudy_stats(enrich_combos(top_genes))
+set_base_url(live_url)
+print(stats_e113[c("per_combo", "n_sig_union", "support", "auprc",
+                   "rho_precision_sig", "rho_precision_all")])
+```
+
+```{r plot, eval=FALSE}
+library(data.table)
+library(ggplot2)
+library(patchwork)
+
+full <- fread("data/bench_enrichment_full.csv.gz")
+method_cols <- c(gprofiler="#F5A623", homologene="#4A3B8F",
+                 babelgene="#87CEEB", consensus="grey30")
+nogrid <- theme(panel.grid.minor=element_blank())
+
+full[, lab := paste0(method, " (", c(drop_both_species="dbs",
+    keep_both_species="kbs")[strategy], ")")]
+lab_levels <- unique(full[order(method, strategy), lab])
+lab_cols <- method_cols[sub(" .*", "", lab_levels)]
+sig_ids <- full[p_value < 0.05, unique(term_id)]
+
+## Panel a: how many combinations support each term
+term_support <- full[p_value < 0.05, .(n_combos=uniqueN(lab)), by=term_id]
+support_n <- term_support[, .N, by=n_combos]
+pa <- ggplot(support_n, aes(x=factor(n_combos, levels=1:7), y=N)) +
+    geom_col(fill="steelblue", width=0.95) +
+    geom_text(aes(label=paste0(round(100 * N / sum(N), 1), "%")),
+              vjust=-0.4, size=3) +
+    scale_y_continuous(expand=expansion(mult=c(0, 0.08))) +
+    labs(title="Term robustness", x="Method/strategy combinations",
+         y="Significant GO:BP terms") +
+    theme_minimal(base_size=12) + nogrid
+
+## Panel b: correlation of precision across significant terms
+wide <- dcast(full[term_id %in% sig_ids], term_id ~ lab, value.var="precision")
+rho <- cor(as.matrix(wide[, -1]), use="pairwise.complete.obs",
+           method="spearman")
+diag(rho) <- NA
+rho_long <- as.data.table(as.table(rho))
+rho_long[, `:=`(V1=factor(V1, lab_levels), V2=factor(V2, lab_levels))]
+pb <- ggplot(rho_long, aes(V1, V2, fill=N)) +
+    geom_tile(colour="white") +
+    geom_text(aes(label=ifelse(is.na(N), "", sprintf("%.3f", N)),
+                  colour=N > mean(range(N, na.rm=TRUE))),
+              size=2.9, show.legend=FALSE) +
+    scale_colour_manual(values=c("TRUE"="black", "FALSE"="white"),
+                        na.value="black") +
+    scale_fill_viridis_c(na.value="grey95", name=expression(rho)) +
+    labs(title="Effect size correlation", x=NULL, y=NULL) +
+    theme_minimal(base_size=12) + nogrid +
+    theme(axis.text.x=element_text(angle=45, hjust=1, colour=lab_cols),
+          axis.text.y=element_text(colour=lab_cols),
+          panel.grid.major=element_blank())
+
+## Panel c: top 25 terms by mean -log10(p) over all combinations
+top_terms <- full[, .(mean_nlp=sum(neg_log_p) / length(lab_levels)),
+                  by=.(term_id, term_name)][order(-mean_nlp)][1:25]
+tile <- full[term_id %in% top_terms$term_id]
+tile[, `:=`(term_name=factor(term_name, rev(top_terms$term_name)),
+            lab=factor(lab, lab_levels))]
+pc <- ggplot(tile, aes(lab, term_name, fill=neg_log_p)) +
+    geom_tile(colour="white") +
+    scale_fill_viridis_c(option="inferno",
+                         name=expression(-log[10](p))) +
+    scale_y_discrete(labels=function(x) {
+        ifelse(nchar(x) > 60, paste0(substr(x, 1, 57), "..."), x)
+    }) +
+    labs(title="Top 25 GO:BP terms", x=NULL, y=NULL) +
+    theme_minimal(base_size=12) + nogrid +
+    theme(axis.text.x=element_text(angle=45, hjust=1, colour=lab_cols),
+          axis.text.y=element_text(size=8.5),
+          panel.grid.major=element_blank())
+
+fig <- wrap_plots(free(pa), free(pb), pc, design="AB\nCC",
+                  heights=c(1, 1.25)) +
+    plot_annotation(tag_levels="a")
+ggsave("../figures/fig_enrichment_casestudy.pdf", fig, width=12, height=11)
+```

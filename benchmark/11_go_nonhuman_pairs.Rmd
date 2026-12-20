@@ -1,0 +1,63 @@
+---
+title: "11: Non-human to non-human GO:BP recovery"
+output: rmarkdown::html_vignette
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=TRUE, warning=FALSE)
+```
+
+GO:BP pathway recovery between six pairs of non-human species. Only gprofiler
+and homologene support these pairs; babelgene requires human as source or
+target.
+
+The benchmark is the same as in `07_go_multispecies.Rmd`, so the results are
+taken from its output. Run 07 first. All shared GO:BP terms (10-500 genes in
+both species) are used; the original version sampled 100 terms per pair.
+Terms for which a backend converts nothing stay in the denominator
+(`score` = 0, `rank` = worst). No package functions are used here, so orthogene
+is not loaded.
+
+For *C. elegans*, g:Profiler's `celegans` genome is used. orthogene selects it for
+`"worm"`; older versions selected a genome without homologs for most species
+(see 07).
+
+```{r run, eval=FALSE}
+library(data.table)
+
+pairs <- data.table(
+    source = c("mouse", "rat", "mouse", "mouse", "mouse", "fly"),
+    target = c("rat", "zebrafish", "zebrafish", "fly", "worm", "worm"))
+
+full <- fread("data/bench_go_allpairs_full.csv.gz")
+nonhuman <- full[ontology == "BP"][pairs, on = .(source, target)]
+nonhuman[, pair := paste(source, "->", target)]
+stopifnot(!anyNA(nonhuman$rank),
+          nonhuman[, uniqueN(method) == 2L, by = pair]$V1)
+fwrite(nonhuman, "data/bench_go_nonhuman_pairs.csv.gz")
+```
+
+```{r summary, eval=FALSE}
+library(data.table)
+nonhuman <- fread("data/bench_go_nonhuman_pairs.csv.gz")
+
+## Both backends are scored on the same terms of each pair
+tab <- nonhuman[, .(top1 = 100 * mean(rank == 1), top5 = 100 * mean(rank <= 5),
+                    mean_jaccard = mean(score), n_terms = .N),
+                by = .(pair, method)]
+print(dcast(tab, pair + n_terms ~ method,
+            value.var = c("top1", "top5", "mean_jaccard")), digits = 3)
+
+## Paired difference in top-1 recovery (gprofiler - homologene): bootstrap over
+## GO terms within each pair, and exact McNemar test
+set.seed(42)
+wide <- dcast(nonhuman, pair + go_term ~ method, value.var = "rank")
+wide[, `:=`(g = gprofiler == 1, h = homologene == 1)]
+print(wide[, {
+    d <- 100 * (g - h)
+    b <- replicate(5000, mean(sample(d, replace = TRUE)))
+    .(difference = mean(d), ci_lo = quantile(b, .025), ci_hi = quantile(b, .975),
+      only_gprofiler = sum(g & !h), only_homologene = sum(h & !g),
+      p = binom.test(sum(g & !h), sum(g != h))$p.value)
+}, by = pair], digits = 3)
+```

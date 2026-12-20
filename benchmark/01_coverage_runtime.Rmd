@@ -1,0 +1,499 @@
+---
+title: "Coverage and runtime benchmark"
+author: "<h4>Author: <i>Brian M. Schilder</i></h4>" 
+date: "<h4>Most recent update: <i>`r format( Sys.Date(), '%b-%d-%Y')`</i></h4>"
+output: rmarkdown::html_vignette
+editor_options: 
+  chunk_output_type: inline
+vignette: >
+  %\VignetteIndexEntry{Coverage and runtime benchmark}
+  %\VignetteEncoding{UTF-8}
+  %\VignetteEngine{knitr::rmarkdown}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, eval = FALSE)
+```
+
+Benchmarks the three homology backends (`homologene`, `gprofiler`, `babelgene`)
+across the 21 species available in HomoloGene:
+
+- **`all_genes()`**: number of unique, non-missing gene symbols each backend
+  returns for a species, and the time this takes.
+- **`convert_orthologs()`**: all genes of that species *from the same backend*
+  are converted to human with `non121_strategy="drop_both_species"`. Reports the
+  number of unique human genes returned, and the time this takes.
+  Human is input == output: nothing is mapped and the input is returned as is.
+
+Set the working directory to `benchmark` before running these chunks.
+They query the g:Profiler API sequentially.
+
+How the numbers are produced:
+
+- Every repeat runs in a new R process with species in shuffled order, so that
+  one-off costs (lazy-loading, garbage collection) do not always hit the same
+  species. The first 5 repeats run all three backends; 5 more run only the
+  local ones. The saved time is the median across repeats.
+- `force = 2` regenerates the `all_genes()` tables in every repeat, so
+  `all_genes()` times never come from the cache.
+  `convert_orthologs(method="babelgene")` does read the gene table that
+  `all_genes()` has just cached. Its first call without a cache is slower;
+  see the *Cold start* section.
+- A private cache directory is used, so the user's own `orthogene` cache is
+  neither read nor changed.
+- Times depend on the machine, its load and, for `gprofiler`, on the network and
+  the server. Read them as orders of magnitude.
+
+```{r setup}
+library(data.table)
+library(ggplot2)
+library(patchwork)
+source("load_orthogene.R")
+
+backends <- c("homologene", "gprofiler", "babelgene")
+## Optional: folder for the intermediate tables
+out_dir <- Sys.getenv("ORTHOGENE_BENCH_DIR", unset = file.path(tempdir(), "coverage"))
+dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+out_dir <- normalizePath(out_dir)
+Sys.setenv(R_USER_CACHE_DIR = file.path(out_dir, "cache_main"))
+## Run `fun` in a new R process that has its own orthogene cache
+fresh_r <- function(fun, args, cache) {
+    dir.create(cache, showWarnings = FALSE, recursive = TRUE)
+    callr::r(fun, args = args,
+             env = c(callr::rcmd_safe_env(), R_USER_CACHE_DIR = cache))
+}
+```
+
+# Define species 
+
+```{r species} 
+species_order <- c(
+  "Homo sapiens",
+  "Pan troglodytes",
+  "Macaca mulatta",
+  "Canis lupus familiaris",
+  "Bos taurus",
+  "Mus musculus",
+  "Rattus norvegicus",
+  "Gallus gallus",
+  "Xenopus (Silurana) tropicalis",
+  "Danio rerio",
+  "Drosophila melanogaster",
+  "Anopheles gambiae",
+  "Caenorhabditis elegans",
+  "Arabidopsis thaliana",
+  "Oryza sativa",
+  "Saccharomyces cerevisiae",
+  "Schizosaccharomyces pombe",
+  "Kluyveromyces lactis",
+  "Eremothecium gossypii",
+  "Neurospora crassa",
+  "Magnaporthe oryzae"
+)
+vertebrates <- species_order[1:10]
+stopifnot(setequal(species_order,
+                   all_species(method = "homologene", verbose = FALSE)$scientific_name))
+## Is the species in each backend's species list?
+support <- data.table::CJ(species = species_order, method = backends, sorted = FALSE)
+support[, supported := mapply(function(s, m) {
+    !is.null(map_species(s, method = m, verbose = FALSE))
+}, species, method)]
+support[, .(n_species = sum(supported)), by = method]
+## g:Profiler genome used for each species
+genome_ids <- data.table::data.table(
+    species = species_order,
+    gprofiler_id = vapply(species_order, function(s) {
+        id <- map_species(s, method = "gprofiler", output_format = "id", verbose = FALSE)
+        if (is.null(id)) NA_character_ else unname(id)
+    }, character(1)))
+genome_ids
+```
+
+# Run benchmark
+
+```{r run} 
+one_repeat <- function(i, methods, species) {
+    source("load_orthogene.R")
+    set.seed(i)
+    res <- orthogene:::run_benchmark(
+        species = sample(species),
+        method_list = methods,
+        run_convert_orthologs = TRUE,
+        force = 2,
+        save_path = tempfile(fileext = ".csv"),
+        mc.cores = 1,
+        verbose = FALSE)
+    cbind(rep = i, as.data.frame(res))
+}
+## 1-minute load average of the machine
+load_avg <- function() {
+    as.numeric(sub(".*load averages?: *([0-9.]+).*", "\\1", system("uptime", intern = TRUE)))
+}
+## Start a repeat only when the machine is not overloaded (wait at most 20 min)
+wait_for_cpu <- function(max_load = parallel::detectCores(), max_wait = 20 * 60) {
+    t0 <- Sys.time()
+    while (load_avg() > max_load && difftime(Sys.time(), t0, units = "secs") < max_wait) {
+        Sys.sleep(15)
+    }
+}
+repeat_methods <- c(rep(list(backends), 5),
+                    rep(list(c("homologene", "babelgene")), 5))
+reps <- lapply(seq_along(repeat_methods), function(i) {
+    path <- file.path(out_dir, sprintf("rep_%02d.csv", i))
+    if (!file.exists(path)) {
+        wait_for_cpu()
+        message("Repeat ", i, " | ", format(Sys.time()))
+        load_start <- load_avg()
+        res <- fresh_r(one_repeat,
+                       args = list(i = i, methods = repeat_methods[[i]],
+                                   species = species_order),
+                       cache = file.path(out_dir, "cache_main"))
+        res$load_start <- load_start
+        res$load_end <- load_avg()
+        data.table::fwrite(res, path)
+    }
+    data.table::fread(path)
+}) |> data.table::rbindlist()
+## convert_orthologs() can legitimately return a table with 0 rows.
+## run_benchmark_once() then records a time but `genes = NA`; that is 0 genes,
+## not a missing value.
+reps[test == "convert_orthologs()" & is.na(genes) & !is.na(time), genes := 0L]
+data.table::fwrite(reps, "data/bench_coverage_repeats.csv")
+gprofiler_version <- gprofiler2::get_version_info(organism = "hsapiens")$gprofiler_version
+```
+
+## Summarise and save
+
+```{r save}
+## Gene counts must not differ between repeats
+stopifnot(reps[, data.table::uniqueN(genes), by = .(species, method, test)][, all(V1 == 1)])
+
+bench_res <- reps[, .(time = as.numeric(stats::median(time)),
+                      genes = genes[1],
+                      time_min = min(time), time_max = max(time),
+                      n_reps = .N),
+                  by = .(species, method, test)]
+bench_res <- merge(bench_res, support, by = c("species", "method"))
+bench_res <- merge(bench_res, genome_ids, by = "species")
+bench_res[method != "gprofiler", gprofiler_id := NA_character_]
+bench_res[, status := data.table::fcase(
+    !supported, "species not supported by backend",
+    test == "all_genes()" & is.na(genes), "no genes returned",
+    test == "convert_orthologs()" & is.na(genes), "no input genes",
+    test == "convert_orthologs()" & genes == 0, "no homologs returned",
+    default = "ok")]
+bench_res[, supported := NULL]
+bench_res[, `:=`(
+    gprofiler_version = data.table::fifelse(method == "gprofiler", gprofiler_version, NA_character_),
+    date = as.character(Sys.Date()))]
+bench_res <- bench_res[order(match(species, species_order), match(method, backends), test)]
+write.csv(as.data.frame(bench_res), "bench_res_example.csv")
+```
+
+## Print results 
+
+```{r print}
+bench_res <- data.table::as.data.table(read.csv("bench_res_example.csv", row.names = 1))
+knitr::kable(bench_res)
+
+## Time per species, summarised across species. Human is left out because
+## convert_orthologs() has nothing to map there. "common": species for which
+## all three backends return human homologs.
+nonhuman <- bench_res[species != "Homo sapiens" & !is.na(genes)]
+common <- nonhuman[test == "convert_orthologs()" & genes > 0, .N, by = species][N == 3]$species
+timing <- rbind(
+    cbind(species_set = "all", nonhuman),
+    cbind(species_set = "common", nonhuman[species %in% common])
+)[, .(n_species = .N, median_s = signif(median(time), 2),
+      min_s = signif(min(time), 2), max_s = signif(max(time), 2)),
+  by = .(species_set, test, method)][order(species_set, test, method)]
+data.table::fwrite(timing, "data/bench_coverage_timing.csv")
+timing
+## 1:1 orthologs summed over the 9 non-human vertebrates
+bench_res[test == "convert_orthologs()" & species %in% vertebrates[-1],
+          .(n_11 = sum(genes)), by = method]
+```
+
+## Plot results
+
+For each backend, plot the number of genes returned (a,c) and the run time (b,d).
+
+```{r plot, fig.height=10, fig.width=8} 
+bench_res <- data.table::as.data.table(read.csv("bench_res_example.csv", row.names = 1))
+fill_colors <- c(babelgene = "#87CEEB", gprofiler = "#F5A623", homologene = "#4A3B8F")
+bench_barplot <- orthogene:::plot_benchmark_bar(bench_res = bench_res,
+                                                remove_failed_times = TRUE,
+                                                show_plot = FALSE) &
+    scale_fill_manual(values = fill_colors, drop = FALSE) &
+    scale_color_manual(values = fill_colors, drop = FALSE) &
+    theme(panel.grid.minor = element_blank())
+ggsave("../figures/bench_barplot.pdf", bench_barplot, height = 10, width = 8)
+```
+
+# Matched comparison
+
+In the benchmark above each backend converts its own list of genes, so the
+number of converted genes mixes two things: how many genes a backend
+lists, and how many of them it can map. Here every backend gets the same genes:
+
+- `shared`: symbols listed by all three backends' `all_genes()` (exact match).
+  This set is small for frog and zebrafish because symbols, including upper and
+  lower case, differ between backends. It favours well-annotated genes, and
+  `babelgene` and `homologene` only list genes that are in their homology tables.
+- `homologene`: all HomoloGene symbols of the species.
+
+Genes are mapped once per species and backend, then subset per gene list.
+
+```{r matched}
+cache_main <- file.path(out_dir, "cache_main")
+gene_lists <- fresh_r(function(species, backends) {
+    source("load_orthogene.R")
+    lapply(stats::setNames(species, species), function(s) {
+        lapply(stats::setNames(backends, backends), function(m) {
+            ## Read from the cache filled by the benchmark
+            d <- tryCatch(all_genes(s, method = m, ensure_filter_nas = TRUE, verbose = FALSE),
+                          error = function(e) NULL)
+            if (is.null(d)) return(NULL)
+            unique(data.frame(symbol = d$Gene.Symbol,
+                              ## g:Profiler uses the gene ID as name of unnamed genes
+                              is_id = if (m == "gprofiler") d$Gene.Symbol == d$target else FALSE))
+        })
+    })
+}, args = list(species = species_order, backends = backends), cache = cache_main)
+saveRDS(gene_lists, file.path(out_dir, "gene_lists.rds"))
+
+map_once <- function(genes, species, method) {
+    for (try in 1:4) {
+        res <- tryCatch(map_orthologs(genes = genes, input_species = species,
+                                      output_species = "human", method = method,
+                                      verbose = FALSE),
+                        error = function(e) e)
+        if (!inherits(res, "error")) break
+        if (method != "gprofiler") break
+        Sys.sleep(5 * try)
+    }
+    if (inherits(res, "error")) {
+        message(species, " | ", method, ": ", conditionMessage(res)); return(NULL)
+    }
+    drop_nonorth_genes(gene_map = res, verbose = FALSE)
+}
+count_11 <- function(gene_map, genes) {
+    if (is.null(gene_map)) return(list(n_any = NA_integer_, n_11 = NA_integer_))
+    gm <- gene_map[gene_map$input_gene %in% genes, ]
+    if (nrow(gm) == 0) return(list(n_any = 0L, n_11 = 0L))
+    list(n_any = data.table::uniqueN(gm$input_gene),
+         n_11 = data.table::uniqueN(drop_non121(gm, "dbs", verbose = FALSE)$ortholog_gene))
+}
+matched <- lapply(setdiff(species_order, "Homo sapiens"), function(s) {
+    gl <- lapply(gene_lists[[s]], `[[`, "symbol")
+    inputs <- list(homologene = gl$homologene,
+                   shared = Reduce(intersect, gl[backends]))
+    lapply(support[species == s & supported == TRUE]$method, function(m) {
+        gm <- map_once(gl$homologene, s, m)
+        lapply(names(inputs), function(k) {
+            if (length(inputs[[k]]) == 0) return(NULL)
+            data.table::data.table(species = s, method = m, input = k,
+                                   n_input = length(unique(inputs[[k]])),
+                                   data.table::as.data.table(count_11(gm, inputs[[k]])))
+        }) |> data.table::rbindlist()
+    }) |> data.table::rbindlist()
+}) |> data.table::rbindlist()
+stopifnot(!anyNA(matched$n_any)) ## no failed queries
+matched[, `:=`(pct_any = round(100 * n_any / n_input, 1),
+               pct_11 = round(100 * n_11 / n_input, 1))]
+data.table::fwrite(matched, "data/bench_coverage_matched.csv")
+## Pooled over the 9 non-human vertebrates
+matched[species %in% vertebrates, .(n_input = sum(n_input), n_11 = sum(n_11),
+                                    pct_11 = round(100 * sum(n_11) / sum(n_input), 1)),
+        by = .(input, method)]
+
+## Mapping once and subsetting must equal calling convert_orthologs() per list
+check <- lapply(c("Mus musculus", "Danio rerio"), function(s) lapply(backends, function(m) {
+    g <- Reduce(intersect, lapply(gene_lists[[s]][backends], `[[`, "symbol"))
+    r <- convert_orthologs(data.frame(Gene.Symbol = g), gene_input = "Gene.Symbol",
+                           gene_output = "columns", input_species = s,
+                           output_species = "human", method = m,
+                           non121_strategy = "dbs", verbose = FALSE)
+    data.table::data.table(species = s, method = m,
+                           direct = data.table::uniqueN(r$ortholog_gene),
+                           subset = matched[species == s & method == m &
+                                                input == "shared"]$n_11)
+}) |> data.table::rbindlist()) |> data.table::rbindlist()
+print(check)
+stopifnot(check[, all(direct == subset)])
+```
+
+# Genes listed by g:Profiler
+
+`all_genes(method="gprofiler")` lists every gene that g:Profiler has on a fixed
+set of chromosome names, including genes without a symbol.
+For those, g:Profiler gives the database ID or a systematic name.
+`named` counts the entries whose name differs from their gene ID. It still
+includes systematic names (e.g. `CG12345` in fly, cosmid names in worm).
+
+```{r named}
+named <- lapply(species_order, function(s) {
+    d <- gene_lists[[s]]$gprofiler
+    if (is.null(d)) return(NULL)
+    data.table::data.table(species = s, gprofiler = data.table::uniqueN(d$symbol),
+                           gprofiler_named = data.table::uniqueN(d$symbol[!d$is_id]),
+                           babelgene = length(unique(gene_lists[[s]]$babelgene$symbol)),
+                           homologene = length(unique(gene_lists[[s]]$homologene$symbol)))
+}) |> data.table::rbindlist()
+named[babelgene == 0, babelgene := NA]
+named[, pct_named := round(100 * gprofiler_named / gprofiler, 1)]
+data.table::fwrite(named, "data/bench_coverage_named.csv")
+named
+```
+
+Some chromosome names are not in that fixed set: chimp chromosomes 2A and 2B,
+and the mitochondrial and plastid genomes. Unplaced scaffolds are not queried
+either. Here the missing chromosomes are added.
+
+```{r missing}
+missing_chroms <- lapply(species_order, function(s) {
+    d0 <- gene_lists[[s]]$gprofiler
+    if (is.null(d0)) return(NULL)
+    d <- tryCatch(suppressMessages(gprofiler2::gconvert(
+        query = all_ranges(chroms = c("2A", "2B", "MT", "Mt", "Pt", "Mito", "MtDNA")),
+        organism = genome_ids[species == s]$gprofiler_id)),
+        error = function(e) stop(s, ": ", conditionMessage(e)))
+    Sys.sleep(1)
+    g <- if (is.null(d)) character() else unique(d$name[!find_all_nas(d$name)])
+    extra <- setdiff(g, d0$symbol)
+    chrom2 <- if (is.null(d)) character() else unique(d$name[startsWith(d$input, "2")])
+    out <- data.table::data.table(species = s, listed = data.table::uniqueN(d0$symbol),
+                                  missing_2A_2B = length(intersect(extra, chrom2)),
+                                  missing_organelle = length(setdiff(extra, chrom2)))
+    if (s == "Pan troglodytes") {
+        all <- union(d0$symbol, g)
+        gm <- map_once(all, s, "gprofiler")
+        out[, `:=`(n_11_listed = count_11(gm, d0$symbol)$n_11,
+                   n_11_complete = count_11(gm, all)$n_11)]
+    }
+    out
+}) |> data.table::rbindlist(fill = TRUE)
+data.table::fwrite(missing_chroms, "data/bench_coverage_missing_chromosomes.csv")
+missing_chroms
+```
+
+# Cold start
+
+Time of a genome-wide conversion in a new R session: with an empty cache
+(1st call), repeated in the same session (2nd call).
+
+```{r cold}
+cold_once <- function(i, method, input, output) {
+    source("load_orthogene.R")
+    genes <- readRDS(file.path(Sys.getenv("ORTHOGENE_BENCH_DIR"), "gene_lists.rds"))[[input]][[method]]$symbol
+    time_it <- function() {
+        t0 <- Sys.time()
+        r <- convert_orthologs(genes, gene_output = "dict", input_species = input,
+                               output_species = output, method = method, verbose = FALSE)
+        c(time = as.numeric(difftime(Sys.time(), t0, units = "secs")), genes = length(r))
+    }
+    first <- time_it(); second <- time_it()
+    data.frame(rep = i, method = method, input = input, output = output, n_input = length(genes),
+               first = first[["time"]], second = second[["time"]], genes = first[["genes"]])
+}
+Sys.setenv(ORTHOGENE_BENCH_DIR = out_dir)
+cold_runs <- rbind(
+    data.table::CJ(method = c("homologene", "babelgene"), rep = 1:10, dir = 1:2),
+    data.table::CJ(method = "gprofiler", rep = 1:3, dir = 1:2))
+cold <- lapply(seq_len(nrow(cold_runs)), function(k) {
+    x <- cold_runs[k]
+    sp <- c("Mus musculus", "Homo sapiens"); if (x$dir == 2) sp <- rev(sp)
+    cache <- tempfile("cold_cache"); dir.create(cache)
+    callr::r(cold_once, args = list(x$rep, x$method, sp[1], sp[2]),
+             env = c(callr::rcmd_safe_env(), R_USER_CACHE_DIR = cache,
+                     ORTHOGENE_BENCH_DIR = out_dir))
+}) |> data.table::rbindlist()
+data.table::fwrite(cold, "data/bench_coverage_coldstart.csv")
+cold[, .(n_reps = .N, genes = genes[1], first = median(first), first_max = max(first),
+         second = median(second), second_max = max(second)), by = .(method, input, output)]
+```
+
+# Tree of 1:1 orthologs
+
+`plot_orthotree()` with `babelgene`: number and percentage of human genes that
+have a 1:1 ortholog in each species.
+
+PhyloPic changes the order of its images over time, so the silhouettes are fixed
+by their ID here. `scale` (relative to the default width), `flip` (mirror) and
+`dy` (move down, as a fraction of the default width) keep them from covering
+their neighbours and labels.
+
+```{r orthotree}
+orthotree <- plot_orthotree(method = "babelgene", show_plot = FALSE, save_paths = NULL)
+
+silhouettes <- data.table::fread(text = "
+species,uuid,scale,flip,dy
+anolis carolinensis,0f1f41e3-8f10-489f-9cbb-7ce8f8a6653e,1,FALSE,0
+bos taurus,dc5c561e-e030-444d-ba22-3d427b60e58a,1,FALSE,0.1
+caenorhabditis elegans,ec9e9684-3730-48a0-b0e5-d1c30d6c842c,0.88,FALSE,0
+canis lupus familiaris,6f3ebbc6-be53-4216-b45b-946f7984669b,1,FALSE,0
+danio rerio,587ac038-c69e-4f3e-a7a8-8bb0e538fa5b,1,FALSE,0
+drosophila melanogaster,31aba24a-a797-42bb-9601-5227d0dc8f75,1,FALSE,0
+equus caballus,85d95128-912c-427a-9542-138e1dbf5651,1,FALSE,0
+felis catus,cc22d71c-a014-41a9-aaf1-5f2cffad6121,0.68,FALSE,0
+gallus gallus,aa7030d7-9e7b-4216-98d8-1d5dbe9a51be,1,FALSE,0
+homo sapiens,f36c3c31-8b66-4413-a39f-a2b2b422e7ff,0.42,TRUE,0
+macaca mulatta,4e9c5666-79cc-4766-a7d3-d547514b0d77,1,FALSE,0
+monodelphis domestica,3ed532bc-878f-42dc-9043-c4d4a2aa468c,0.9,FALSE,0.35
+mus musculus,36dc0476-ae7d-49ed-85c4-220139930bfc,1,FALSE,0
+ornithorhynchus anatinus,3ca524e8-74c5-45ad-a267-9f599ab7d751,1,FALSE,-0.3
+pan troglodytes,34f93016-ee49-428c-8504-c7c4739232bc,0.9,FALSE,0
+rattus norvegicus,6b8ecf3f-a5c2-4ca4-adbc-1c7280c380d4,1,FALSE,0
+saccharomyces cerevisiae,347bc4ab-c1e0-4313-9ea1-939c2ad71232,0.75,FALSE,-0.3
+schizosaccharomyces pombe,9c687278-9175-4c56-a3de-997b23ff6fd8,0.8,FALSE,0
+sus scrofa,14a64a2f-166e-4bb4-b108-adc085cbcb7a,1,FALSE,0
+xenopus tropicalis,7e9286b9-0e49-46c2-88f6-218291fb06a4,1,FALSE,0
+")
+## All images are drawn centred and with the same width, so transparent margins
+## make an image smaller or move it
+prepare_silhouette <- function(uuid, scale, flip, dy) {
+    url <- paste0("https://images.phylopic.org/images/", uuid, "/vector.svg")
+    img <- magick::image_read_svg(url, width = 1000)
+    if (flip) img <- magick::image_flop(img)
+    width <- 1000 / scale
+    height <- magick::image_info(img)$height + 2 * abs(dy) * width
+    img <- magick::image_extent(img, color = "none",
+                                gravity = if (dy > 0) "south" else "north",
+                                geometry = paste0(round(width), "x", round(height)))
+    magick::image_write(img, tempfile(fileext = ".png"), format = "png")
+}
+silhouettes[, png := mapply(prepare_silhouette, uuid, scale, flip, dy)]
+metadata <- orthotree$metadata
+stopifnot(setequal(metadata$species, silhouettes$species))
+metadata$svg <- silhouettes$png[match(metadata$species, silhouettes$species)]
+orthotree_plot <- ggtree_plot(tr = orthotree$tree, d = metadata,
+                              scaling_factor = 35 * nrow(metadata),
+                              clades = orthotree$clades, reference_species = "human")
+ggsave("../figures/orthotree.pdf", orthotree_plot, width = 15, height = 15)
+
+## Credit and licence of each silhouette
+credits <- lapply(silhouettes$uuid, function(u) {
+    x <- rphylopic::get_attribution(uuid = u)$images[[1]]
+    data.table::data.table(silhouette_credit = x$attribution, silhouette_license = x$license_abbr)
+}) |> data.table::rbindlist()
+silhouettes <- cbind(silhouettes, credits)
+
+orthotree_table <- data.table::as.data.table(orthotree$orth_report)[
+    , .(species = target_species, babelgene_genes = target_total_genes,
+        human_genes = reference_total_genes, n_11 = one2one_orthologs,
+        pct_human = reference_percent)
+][silhouettes[, .(species, uuid, silhouette_credit, silhouette_license)],
+  on = "species"][order(-n_11)]
+data.table::fwrite(orthotree_table, "data/bench_coverage_orthotree.csv")
+orthotree_table
+```
+
+# Session Info 
+
+<details> 
+
+```{r Session Info, eval=TRUE}
+utils::sessionInfo()
+```
+
+</details>  

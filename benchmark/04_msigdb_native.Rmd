@@ -1,0 +1,599 @@
+---
+title: "04: MSigDB native mouse gene set benchmark"
+output: rmarkdown::html_vignette
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=TRUE, warning=FALSE)
+```
+
+Convert human gene sets to mouse with each backend and non-1:1 strategy, then
+compare them with the mouse version of the same gene set.
+
+**What the mouse gene sets are.** They are specified in mouse identifiers, but
+they are *not* independent of homology:
+
+- Reactome (M2 CP:REACTOME): every mouse pathway is inferred electronically
+  from a curated human pathway with PANTHER homology
+  (chunk `independence` checks this against Reactome).
+- GO:BP (M5): built from NCBI gene2go with no evidence-code filter, so most mouse
+  annotations are electronic or based on orthology/sequence similarity.
+
+The benchmark therefore measures *agreement with the homology calls behind those
+annotations*. The comparison is repeated with GO:BP gene sets restricted to
+experimental evidence in both species (chunk `experimental`), which does not
+depend on homology.
+
+**Gene sets.** All gene sets with the same name in human and mouse MSigDB
+(no sampling). Homolog mapping is per gene, so each backend is queried once with
+the union of all genes, and the non-1:1 strategy is then applied to the mappings
+of each gene set, which is what `convert_orthologs()` does when it is called with
+that gene set (chunk `check`).
+
+**Sensitivity.** Chunk `sensitivity` repeats the comparison with the updated
+homologene table, with babelgene pairs supported by at least 3 databases, and
+with a negative control that only changes the letter case of the human symbols.
+Results: `data/bench_sensitivity.csv`. GO evidence codes:
+`data/bench_go_evidence.csv`.
+
+**Metrics.** Computed on unique gene symbols. A gene set for which a backend
+returns nothing scores F1 = Jaccard = recall = 0 and stays in the denominator
+(its precision is undefined and stored as `NA`).
+
+All code is run with `benchmark` as the working directory.
+
+```{r run, eval=FALSE}
+source("load_orthogene.R")
+library(msigdbr)
+library(data.table)
+
+methods_list <- c("gprofiler", "homologene", "babelgene")
+strategies_list <- c("drop_both_species", "keep_both_species")
+
+#### Gene sets ####
+get_sets <- function(prefix, ...) {
+    x <- as.data.table(msigdbr::msigdbr(...))
+    message(x$db_version[1], " ", prefix, ": ", uniqueN(x$gs_name), " sets")
+    lapply(split(x$gene_symbol, sub(paste0("^", prefix, "_"), "", x$gs_name)),
+           unique)
+}
+mouse_sets <- list(
+    "Reactome" = get_sets("REACTOME", species = "Mus musculus",
+                          db_species = "MM", collection = "M2",
+                          subcollection = "CP:REACTOME"),
+    "GO:BP" = get_sets("GOBP", species = "Mus musculus",
+                       db_species = "MM", collection = "M5",
+                       subcollection = "GO:BP"))
+human_sets <- list(
+    "Reactome" = get_sets("REACTOME", species = "Homo sapiens",
+                          collection = "C2", subcollection = "CP:REACTOME"),
+    "GO:BP" = get_sets("GOBP", species = "Homo sapiens",
+                       collection = "C5", subcollection = "GO:BP"))
+shared <- Map(function(m, h) intersect(names(m), names(h)),
+              mouse_sets, human_sets)
+print(lengths(shared))
+
+#### Map the union of all human genes once per backend ####
+## Pairs whose homolog has no name (NA, "", "N/A") are not mappings.
+## `...` is passed on to the backend (e.g. another table for homologene).
+map_union <- function(genes, method, ..., tries = 5) {
+    for (i in seq_len(tries)) {
+        m <- try(orthogene::map_orthologs(
+            genes = genes, input_species = "human", output_species = "mouse",
+            method = method, mthreshold = Inf, verbose = FALSE, ...))
+        if (!inherits(m, "try-error")) break
+        if (i == tries) stop("Mapping failed for ", method)
+        Sys.sleep(5 * 2^i)
+    }
+    m <- as.data.table(m)
+    m <- m[!orthogene:::find_all_nas(input_gene) &
+               !orthogene:::find_all_nas(ortholog_gene)]
+    if (!"support_n" %in% names(m)) m[, support_n := NA_integer_]
+    unique(m[, .(input_gene, ortholog_gene, support_n)],
+           by = c("input_gene", "ortholog_gene"))
+}
+gp_version <- gprofiler2::get_version_info("hsapiens")$gprofiler_version
+message("g:Profiler ", gp_version, " queried ", Sys.Date())
+human_genes <- unique(unlist(Map(function(h, s) unlist(h[s]),
+                                 human_sets, shared)))
+maps <- sapply(methods_list, map_union, genes = human_genes, simplify = FALSE)
+print(sapply(maps, function(m) c(genes = length(human_genes),
+                                 mapped = uniqueN(m$input_gene),
+                                 pairs = nrow(m))))
+
+#### Convert one gene set ####
+## Same rule as orthogene:::drop_non121(): find duplicates on both sides of the
+## mappings of the queried genes first, then drop all genes involved.
+apply_strategy <- function(m, strategy) {
+    if (strategy == "keep_both_species") return(m)
+    dup_in <- m$input_gene[duplicated(m$input_gene)]
+    dup_out <- m$ortholog_gene[duplicated(m$ortholog_gene)]
+    m[!input_gene %in% dup_in & !ortholog_gene %in% dup_out]
+}
+## Score one converted gene set
+score_set <- function(human, native, m, strategy) {
+    kept <- apply_strategy(m, strategy)
+    conv <- unique(kept$ortholog_gene)
+    ov <- length(intersect(conv, native))
+    n_mapped <- uniqueN(m$input_gene)
+    list(n_human = length(human), n_native = length(native),
+         n_converted = length(conv), n_overlap = ov,
+         precision = if (length(conv) > 0) ov / length(conv) else NA_real_,
+         recall = ov / length(native),
+         f1 = 2 * ov / (length(conv) + length(native)),
+         jaccard = ov / length(union(conv, native)),
+         n_unmapped = length(human) - n_mapped,
+         n_dropped_non121 = n_mapped - uniqueN(kept$input_gene))
+}
+## Score all gene sets x strategies for one backend
+score_all <- function(human, native, map, strategies = strategies_list) {
+    stopifnot(identical(names(human), names(native)))
+    setkey(map, input_gene)
+    rbindlist(lapply(names(human), function(s) {
+        m <- map[.(human[[s]]), nomatch = NULL]
+        rbindlist(lapply(strategies, function(st) {
+            c(list(gene_set = s, strategy = st),
+              score_set(human[[s]], native[[s]], m, st))
+        }))
+    }))
+}
+run_benchmark_sets <- function(human, native, maps, collection) {
+    res <- rbindlist(lapply(names(maps), function(m) {
+        score_all(human, native, maps[[m]])[, method := m]
+    }))
+    res[, collection := collection][]
+}
+results <- rbindlist(lapply(names(shared), function(co) {
+    s <- shared[[co]]
+    run_benchmark_sets(human_sets[[co]][s], mouse_sets[[co]][s], maps, co)
+}))
+## Flag the gene sets sampled for the first version of this benchmark:
+## 200 Reactome + 300 GO:BP, of which 51 and 272 were reported, because gene
+## sets for which a conversion failed were skipped.
+set.seed(42)
+sample_v1 <- list("Reactome" = sample(shared[["Reactome"]], 200))
+sample_v1[["GO:BP"]] <- sample(shared[["GO:BP"]], 300)
+results[, in_v1_sample := gene_set %in% sample_v1[[collection]],
+        by = collection]
+setcolorder(results, c("gene_set", "method", "strategy", "n_human",
+                       "n_native", "n_converted", "n_overlap", "precision",
+                       "recall", "f1", "jaccard", "collection"))
+out <- copy(results)
+num <- c("precision", "recall", "f1", "jaccard")
+out[, (num) := lapply(.SD, round, 4), .SDcols = num]
+fwrite(out, "data/bench_msigdb_native_full.csv.gz")
+```
+
+```{r check, eval=FALSE}
+## Applying the strategy to the subset of one union mapping must equal calling
+## convert_orthologs() on each gene set. gene_output = "dict" returns every
+## mapping; the table outputs keep one homolog per input gene even with
+## keep_both_species.
+set.seed(1)
+check <- rbindlist(lapply(names(shared), function(co) {
+    rbindlist(lapply(sample(shared[[co]], 10), function(s) {
+        CJ(method = methods_list, strategy = strategies_list)[, {
+            if (method == "gprofiler") Sys.sleep(0.5)
+            d <- orthogene::convert_orthologs(
+                gene_df = human_sets[[co]][[s]],
+                input_species = "human", output_species = "mouse",
+                method = method, non121_strategy = strategy,
+                gene_output = "dict", verbose = FALSE)
+            m <- maps[[method]][input_gene %in% human_sets[[co]][[s]]]
+            list(same = setequal(unname(unlist(d)),
+                                 apply_strategy(m, strategy)$ortholog_gene))
+        }, by = .(method, strategy)][, gene_set := s]
+    }))
+}))
+print(check[, .(n = .N, identical = sum(same)), by = .(method, strategy)])
+stopifnot(all(check$same))
+```
+
+```{r experimental, eval=FALSE}
+#### GO:BP gene sets with experimental evidence only ####
+library(org.Hs.eg.db)
+library(org.Mm.eg.db)
+
+experimental <- c("EXP", "IDA", "IPI", "IMP", "IGI", "IEP",
+                  "HTP", "HDA", "HMP", "HGI", "HEP")
+homology <- c("ISO", "ISS", "ISA", "ISM", "IBA", "IBD", "IKR", "IRD")
+evidence_group <- function(x) {
+    fcase(x %in% experimental, "experimental",
+          x %in% homology, "orthology / similarity / phylogeny",
+          x == "IEA", "electronic (IEA)",
+          default = "other (author/curator statement, ND, RCA)")
+}
+## Gene x term table. GOALL includes annotations to descendant terms.
+get_go <- function(db, propagated) {
+    col <- if (propagated) "GOALL" else "GO"
+    x <- as.data.table(suppressMessages(AnnotationDbi::select(
+        db, keys = AnnotationDbi::keys(db, "ENTREZID"),
+        columns = c("SYMBOL", col), keytype = "ENTREZID")))
+    setnames(x, c(col, sub("GO", "EVIDENCE", col), sub("GO", "ONTOLOGY", col)),
+             c("go", "evidence", "ontology"))
+    unique(x[ontology == "BP" & !is.na(SYMBOL),
+             .(gene = SYMBOL, go, evidence)])
+}
+dbs <- list(human = org.Hs.eg.db, mouse = org.Mm.eg.db)
+## Evidence behind the direct annotations. Two ways to count:
+## rows  = gene-term-evidence rows; each row has one code, so shares sum to 100
+## pairs = unique gene-term pairs; a pair can have several codes
+direct <- rbindlist(lapply(dbs, get_go, propagated = FALSE), idcol = "species")
+share_rows <- function(d, what) {
+    d[, .(n = .N), by = .(species, category = what)][
+        , total := sum(n), by = species][]
+}
+pairs_ev <- direct[, .(
+    "any experimental code" = any(evidence %in% experimental),
+    "only homology codes or IEA" = all(evidence %in% c(homology, "IEA"))),
+    by = .(species, gene, go)]
+evidence_04 <- rbind(
+    share_rows(direct, evidence_group(direct$evidence))[
+        , unit := "gene-term-evidence rows, by group"],
+    share_rows(direct, direct$evidence)[
+        , unit := "gene-term-evidence rows, by code"],
+    melt(pairs_ev, id.vars = c("species", "gene", "go"),
+         variable.name = "category", variable.factor = FALSE)[
+        , .(n = sum(value), total = .N, unit = "gene-term pairs"),
+        by = .(species, category)])
+stopifnot(packageVersion("org.Hs.eg.db") == packageVersion("org.Mm.eg.db"))
+evidence_04[, `:=`(benchmark = "04", ontology = "BP", annotation = "direct",
+                   pct = round(100 * n / total, 2),
+                   orgdb_version = as.character(packageVersion("org.Hs.eg.db")))]
+print(evidence_04[order(unit, species, -n)])
+
+## Save: replace the rows of this benchmark, keep those of benchmark 07
+save_evidence <- function(x, file = "data/bench_go_evidence.csv") {
+    cols <- c("benchmark", "species", "ontology", "annotation", "unit",
+              "category", "n", "total", "pct", "orgdb_version")
+    x <- x[, ..cols]
+    if (file.exists(file)) {
+        old <- fread(file, colClasses = c(benchmark = "character",
+                                          orgdb_version = "character"))
+        x <- rbind(old[!benchmark %in% x$benchmark], x)
+    }
+    fwrite(x[order(benchmark, annotation, unit, ontology, species, -n)], file)
+}
+save_evidence(evidence_04)
+
+go_all <- lapply(dbs, get_go, propagated = TRUE)
+go_exp <- lapply(go_all, function(x) x[evidence %in% experimental])
+as_sets <- function(x) lapply(split(x$gene, x$go), unique)
+tiers <- list("all evidence" = lapply(go_all, as_sets),
+              "experimental evidence" = lapply(go_exp, as_sets))
+## Use the same GO terms in both tiers: 5-2000 genes (the MSigDB limits)
+## in both species and both tiers.
+ok <- function(s) names(s)[lengths(s) >= 5 & lengths(s) <= 2000]
+terms <- Reduce(intersect, lapply(unlist(tiers, recursive = FALSE), ok))
+message(length(terms), " GO:BP terms")
+
+go_genes <- unique(unlist(lapply(tiers, function(t) unlist(t$human[terms]))))
+go_maps <- sapply(methods_list, map_union, genes = go_genes, simplify = FALSE)
+go_results <- rbindlist(lapply(names(tiers), function(ti) {
+    run_benchmark_sets(tiers[[ti]]$human[terms], tiers[[ti]]$mouse[terms],
+                       go_maps, "GO:BP")[, evidence := ti]
+}))
+out_go <- copy(go_results)
+out_go[, (num) := lapply(.SD, round, 4), .SDcols = num]
+setcolorder(out_go, c(names(out)[1:12], "evidence"))
+fwrite(out_go, "data/bench_msigdb_native_experimental.csv.gz")
+```
+
+```{r independence, eval=FALSE}
+#### Are the mouse Reactome pathways independent of homology? ####
+## Reactome flags each event with isInferred / evidenceType.
+ids <- unique(msigdbr::msigdbr(species = "Mus musculus", db_species = "MM",
+                               collection = "M2",
+                               subcollection = "CP:REACTOME")$gs_exact_source)
+inferred <- rbindlist(lapply(
+    split(ids, ceiling(seq_along(ids) / 20)), function(v) {
+        r <- httr::RETRY("POST",
+                         "https://reactome.org/ContentService/data/query/ids",
+                         body = paste(v, collapse = ","),
+                         httr::content_type("text/plain"), httr::accept_json())
+        Sys.sleep(0.25)
+        ## A failed request must not look like "not found in this release"
+        httr::stop_for_status(r)
+        rbindlist(lapply(httr::content(r), function(e) {
+            list(id = e$stId, inferred = isTRUE(e$isInferred),
+                 evidence = e$evidenceType$displayName)
+        }), fill = TRUE)
+    }), fill = TRUE)
+message(length(ids), " mouse Reactome sets, ", nrow(inferred),
+        " found in the current Reactome release")
+print(inferred[, .N, by = .(inferred, evidence)])
+```
+
+```{r stats, eval=FALSE}
+library(data.table)
+native <- fread("data/bench_msigdb_native_full.csv.gz")
+experimental_res <- fread("data/bench_msigdb_native_experimental.csv.gz")
+all_res <- rbind(native[, .(gene_set, method, strategy, group = collection,
+                            precision, recall, f1, jaccard, n_human,
+                            n_converted, n_unmapped, n_dropped_non121)],
+                 experimental_res[, .(gene_set, method, strategy,
+                                      group = paste0("org.db GO:BP, ", evidence),
+                                      precision, recall, f1, jaccard, n_human,
+                                      n_converted, n_unmapped,
+                                      n_dropped_non121)])
+
+#### Summary ####
+boot_ci <- function(x, R = 2000) {
+    b <- replicate(R, mean(x[sample.int(length(x), replace = TRUE)]))
+    unname(stats::quantile(b, c(0.025, 0.975)))
+}
+set.seed(2026)
+print(all_res[, {
+    ci <- boot_ci(f1)
+    .(n = .N, n_zero = sum(n_converted == 0),
+      f1 = mean(f1), f1_lo = ci[1], f1_hi = ci[2], median_f1 = median(f1),
+      jaccard = mean(jaccard), precision = mean(precision, na.rm = TRUE),
+      recall = mean(recall),
+      pct_unmapped = 100 * mean(n_unmapped / n_human),
+      pct_dropped_non121 = 100 * mean(n_dropped_non121 / n_human))
+}, by = .(group, strategy, method)], digits = 3)
+
+#### Paired comparisons across gene sets ####
+## Effect sizes: mean paired difference with a bootstrap 95% CI, and the
+## matched-pairs rank-biserial correlation (r_rb). Gene sets overlap, so the
+## p-values are anti-conservative; judge by the effect sizes.
+paired <- function(x, y, metric) {
+    d <- x - y
+    nz <- d[d != 0]
+    r <- rank(abs(nz))
+    ci <- boot_ci(d)
+    list(metric = metric, n = length(d), mean_diff = mean(d),
+         lo = ci[1], hi = ci[2],
+         r_rb = if (length(nz)) (sum(r[nz > 0]) - sum(r[nz < 0])) / sum(r)
+                else 0,
+         pct_higher = 100 * mean(d > 0), pct_equal = 100 * mean(d == 0),
+         pct_lower = 100 * mean(d < 0),
+         p = if (length(nz)) stats::wilcox.test(x, y, paired = TRUE,
+                                                exact = FALSE)$p.value else 1)
+}
+compare <- function(dt, by_col, pairs, within) {
+    res <- rbindlist(lapply(c("f1", "precision", "recall"), function(me) {
+        rbindlist(lapply(pairs, function(pair) {
+            w <- dcast(dt, as.formula(paste("gene_set + group +", within, "~",
+                                            by_col)), value.var = me)
+            ## a precision that is undefined in one arm is not compared
+            w <- w[!is.na(get(pair[1])) & !is.na(get(pair[2]))]
+            w[, paired(get(pair[1]), get(pair[2]), me),
+              by = c("group", within)][
+                  , contrast := paste(pair, collapse = " - ")]
+        }))
+    }))
+    res[, p_holm := stats::p.adjust(p, "holm"), by = group]
+    setcolorder(res, c("group", within, "contrast"))[]
+}
+set.seed(2026)
+between <- compare(all_res, "method",
+                   list(c("gprofiler", "homologene"),
+                        c("gprofiler", "babelgene"),
+                        c("homologene", "babelgene")), "strategy")
+options(width = 220)
+print(between[order(group, strategy, metric)], nrows = 200, digits = 3)
+strategy_effect <- compare(all_res, "strategy",
+                           list(c("keep_both_species", "drop_both_species")),
+                           "method")
+print(strategy_effect[order(group, metric)], nrows = 200, digits = 3)
+```
+
+```{r diagnostics, eval=FALSE}
+## Needs the objects from chunks `run` and `experimental`.
+#### Why does babelgene lose recall? ####
+## orthogene uses all babelgene pairs (min_support = 1, top = FALSE), whereas
+## babelgene::orthologs() defaults to min_support = 3, top = TRUE.
+sources <- unique(unlist(strsplit(
+    babelgene:::orthologs_df$support[babelgene:::orthologs_df$taxon_id == 10090],
+    "|", fixed = TRUE)))
+message(length(sources), " source databases behind babelgene's mouse pairs: ",
+        paste(sort(sources), collapse = ", "))
+print(maps$babelgene[, .N, by = support_n][order(support_n)])
+pairs_per_gene <- function(m) m[, .N, by = input_gene][
+    , .(genes = .N, pct_multi = 100 * mean(N > 1))]
+print(rbindlist(c(lapply(maps, pairs_per_gene),
+                  list("babelgene, support >= 3" =
+                           pairs_per_gene(maps$babelgene[support_n >= 3]))),
+                idcol = "method"))
+#### Effect of the gene sets skipped in the first version ####
+print(results[in_v1_sample == TRUE, .(n = uniqueN(gene_set), f1 = mean(f1)),
+              by = .(collection, strategy, method)], digits = 3)
+```
+
+Three checks of how much the result depends on settings rather than on the
+backend:
+
+* **homologene table.** `homologene::homologene()`, and therefore orthogene,
+  uses `homologeneData` (HomoloGene, last updated in 2014) by default. The same
+  package ships `homologeneData2`, with gene IDs and symbols updated in March
+  2019.
+* **babelgene support.** orthogene keeps all babelgene pairs (`min_support = 1`),
+  whereas `babelgene::orthologs()` requires 3 supporting databases by default.
+  The filter is applied to `support_n` here, because orthogene ignores
+  `min_support` once the species table is in its cache.
+* **Negative control.** No homology database: the human symbol is rewritten in
+  mouse case (TP53 -> Tp53).
+
+```{r sensitivity, eval=FALSE}
+## Needs the objects from chunks `run` and `experimental`.
+to_mouse_case <- function(x) paste0(substr(x, 1, 1), tolower(substring(x, 2)))
+map_variants <- function(genes, maps) {
+    list("gprofiler|default" = maps$gprofiler,
+         "homologene|homologeneData (default)" = maps$homologene,
+         "homologene|homologeneData2 (updated)" = map_union(
+             genes, "homologene", db = homologene::homologeneData2),
+         "babelgene|min_support = 1 (orthogene default)" = maps$babelgene,
+         "babelgene|min_support = 3 (babelgene default)" =
+             maps$babelgene[support_n >= 3],
+         "none|letter case changed only" =
+             data.table(input_gene = genes,
+                        ortholog_gene = to_mouse_case(genes)))
+}
+variants <- map_variants(human_genes, maps)
+variants_go <- map_variants(go_genes, go_maps)
+print(sapply(variants, function(m) c(mapped = uniqueN(m$input_gene),
+                                     pairs = nrow(m))))
+inputs <- list(
+    "04 Reactome" = list(human = human_sets$Reactome[shared$Reactome],
+                         mouse = mouse_sets$Reactome[shared$Reactome],
+                         maps = variants),
+    "04 GO:BP" = list(human = human_sets[["GO:BP"]][shared[["GO:BP"]]],
+                      mouse = mouse_sets[["GO:BP"]][shared[["GO:BP"]]],
+                      maps = variants),
+    "04 GO:BP experimental (org.db)" = list(
+        human = tiers[["experimental evidence"]]$human[terms],
+        mouse = tiers[["experimental evidence"]]$mouse[terms],
+        maps = variants_go))
+sens <- rbindlist(lapply(names(inputs), function(b) {
+    x <- inputs[[b]]
+    rbindlist(lapply(names(x$maps), function(v) {
+        score_all(x$human, x$mouse, copy(x$maps[[v]]))[
+            , `:=`(benchmark = b, variant = v)]
+    }))
+}))
+sens[, c("backend", "setting") := tstrsplit(variant, "|", fixed = TRUE)]
+sens[, short := sub("_species", "", strategy)]
+print(sens[, .(n = .N, f1 = mean(f1), precision = mean(precision, na.rm = TRUE),
+               recall = mean(recall)),
+           by = .(benchmark, short, backend, setting)], digits = 3)
+## The default settings must reproduce the main results
+stopifnot(all.equal(
+    sens[benchmark == "04 Reactome" & setting == "homologeneData (default)", f1],
+    results[collection == "Reactome" & method == "homologene", f1]))
+
+#### Paired F1 difference to gprofiler (drop_both), bootstrap 95% CI ####
+wide <- dcast(sens[short == "drop_both"], benchmark + gene_set ~ variant,
+              value.var = "f1")
+set.seed(2026)
+gaps <- rbindlist(lapply(setdiff(names(variants), "gprofiler|default"),
+    function(v) wide[, {
+        d <- `gprofiler|default` - get(v)
+        ci <- quantile(replicate(2000, mean(sample(d, replace = TRUE))),
+                       c(.025, .975))
+        .(variant = v, diff = mean(d), lo = ci[[1]], hi = ci[[2]], n = .N,
+          p = wilcox.test(d, exact = FALSE)$p.value)
+    }, by = benchmark]))
+print(gaps[order(benchmark)], digits = 2)
+
+#### Save: replace these rows, keep those of the other benchmarks ####
+save_sensitivity <- function(x, file = "data/bench_sensitivity.csv") {
+    x <- x[, .(analysis, benchmark, backend, setting, value = round(value, 4),
+               n = as.integer(n))]
+    key <- c("analysis", "benchmark", "backend", "setting")
+    stopifnot(!anyDuplicated(x, by = key), !anyNA(x))
+    if (file.exists(file)) x <- rbind(fread(file)[!x, on = key], x)
+    fwrite(x[order(analysis, benchmark, backend, setting)], file)
+}
+analysis_of <- c(gprofiler = "reference", homologene = "homologene_table",
+                 babelgene = "babelgene_min_support",
+                 none = "letter_case_control")
+means <- sens[, .(value = mean(f1), n = .N),
+              by = .(benchmark, short, backend, setting)]
+means[, `:=`(analysis = analysis_of[backend],
+             benchmark = paste0(benchmark, ": mean F1, ", short))]
+save_sensitivity(means)
+gaps[, c("b", "setting") := tstrsplit(variant, "|", fixed = TRUE)]
+save_sensitivity(gaps[, .(
+    analysis = analysis_of[b], value = diff, n,
+    benchmark = paste0(benchmark, ": paired F1 difference, drop_both"),
+    backend = paste("gprofiler minus", b), setting)])
+## Per backend with default settings: all evidence vs experimental evidence
+## only, for the same GO terms and from the same source
+save_sensitivity(go_results[, .(
+    analysis = "experimental_evidence", value = mean(f1), n = .N),
+    by = .(benchmark = paste0("04 GO:BP (org.db): mean F1, ",
+                              sub("_species", "", strategy)),
+           backend = method, setting = evidence)])
+```
+
+```{r plot, eval=FALSE}
+library(data.table)
+library(ggplot2)
+library(patchwork)
+
+native <- fread("data/bench_msigdb_native_full.csv.gz")
+experimental_res <- fread("data/bench_msigdb_native_experimental.csv.gz")
+cols <- c("gene_set", "method", "strategy", "f1", "jaccard")
+pd <- rbind(
+    native[collection == "GO:BP", ..cols][, facet := "GO:BP (MSigDB)"],
+    native[collection == "Reactome", ..cols][, facet := "Reactome (MSigDB)"],
+    experimental_res[evidence == "experimental evidence", ..cols][
+        , facet := "GO:BP (experimental evidence)"])
+n_sets <- pd[, .(n = uniqueN(gene_set)), by = facet]
+pd[n_sets, facet_n := paste0(facet, "\nn = ",
+                             formatC(n, big.mark = ",", format = "d"),
+                             " gene sets"), on = "facet"]
+pd[, facet_n := factor(facet_n, levels = unique(facet_n))]
+
+method_levels <- c("gprofiler", "homologene", "babelgene")
+method_fill <- c(babelgene = "#87CEEB", gprofiler = "#F5A623",
+                 homologene = "#4A3B8F")
+strat <- c(drop_both_species = "drop_both", keep_both_species = "keep_both")
+short <- c(drop_both_species = "dbs", keep_both_species = "kbs")
+pd[, `:=`(method = factor(method, method_levels),
+          x = factor(paste0(method, " (", short[strategy], ")"),
+                     as.vector(outer(short, method_levels, function(s, m)
+                         paste0(m, " (", s, ")")))),
+          strategy = factor(strat[strategy], strat))]
+base_theme <- theme_minimal(base_size = 11) +
+    theme(panel.grid.minor = element_blank(),
+          plot.tag = element_text(face = "bold"),
+          legend.position = "bottom")
+lines <- scale_linetype_manual(values = c(drop_both = "solid",
+                                          keep_both = "22"), name = "Strategy")
+
+#### a: F1 ####
+pa <- ggplot(pd, aes(x, f1, fill = method, linetype = strategy)) +
+    geom_boxplot(outlier.size = 0.2, outlier.alpha = 0.25, alpha = 0.85,
+                 linewidth = 0.4) +
+    facet_wrap(~facet_n) +
+    scale_fill_manual(values = method_fill, name = "Method") + lines +
+    coord_cartesian(ylim = c(0, 1)) +
+    labs(title = "F1: converted human vs. mouse gene sets",
+         x = NULL, y = "F1 score") +
+    base_theme +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1),
+          legend.position = "none")
+
+#### b: Jaccard density ####
+pb <- ggplot(pd, aes(jaccard, fill = method, colour = method,
+                     linetype = strategy)) +
+    geom_density(alpha = 0.2, linewidth = 0.5, bounds = c(0, 1)) +
+    facet_wrap(~facet_n, scales = "free_y") +
+    scale_fill_manual(values = method_fill, name = "Method") +
+    scale_colour_manual(values = method_fill, name = "Method") + lines +
+    coord_cartesian(xlim = c(0, 1)) +
+    labs(title = "Jaccard distribution", x = "Jaccard similarity",
+         y = "Density") +
+    base_theme
+
+#### c: cumulative accuracy, 95% bootstrap CI over gene sets ####
+grid <- seq(0, 1, by = 0.02)
+curve_ci <- function(x, R = 500) {
+    above <- outer(x, grid - 1e-9, ">=")
+    boot <- vapply(seq_len(R), function(i) {
+        w <- tabulate(sample.int(length(x), replace = TRUE), length(x))
+        as.vector(crossprod(above, w)) / length(x)
+    }, numeric(length(grid)))
+    list(t = grid, frac = colMeans(above),
+         lo = apply(boot, 1, quantile, 0.025),
+         hi = apply(boot, 1, quantile, 0.975))
+}
+set.seed(2026)
+curves <- pd[, curve_ci(jaccard), by = .(facet_n, method, strategy)]
+pc <- ggplot(curves, aes(t, frac, colour = method, fill = method,
+                         linetype = strategy)) +
+    geom_ribbon(aes(ymin = lo, ymax = hi), alpha = 0.15, colour = NA) +
+    geom_line(linewidth = 0.6) +
+    facet_wrap(~facet_n) +
+    scale_fill_manual(values = method_fill, name = "Method") +
+    scale_colour_manual(values = method_fill, name = "Method") + lines +
+    labs(title = "Cumulative accuracy (95% CI)", x = "Jaccard threshold",
+         y = "Fraction of gene sets above") +
+    base_theme + theme(legend.position = "none")
+
+ggsave("../figures/fig_msigdb_native.pdf",
+       pa / pb / pc + plot_annotation(tag_levels = "a"),
+       width = 10, height = 13)
+```

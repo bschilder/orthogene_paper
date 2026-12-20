@@ -1,0 +1,217 @@
+source,metric,species,method,n,total,value,unit,description,gprofiler_version,run_date,min,max
+02 fig1_venn,fig1e_homologene_only_symbol_not_listed,Mus musculus,homologene,1300,1830,71.04,%,Homologene-only 1:1 pairs whose mouse symbol is in neither g:Profiler's nor babelgene's gene list (ignoring case),e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 fig1_venn,fig1e_homologene_only_symbol_not_recognised,Mus musculus,homologene,1257,1830,68.69,%,"As above, but g:Profiler does not recognise the symbol at all, not even as an alias",e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,agree_testable_pooled,,,118306,136545,86.64,%,"Genes mapped by >=2 backends with identical homolog sets, 13 testable species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,species_with_0_responding_backends,,,0,20,0,%,A backend responds if it returns >=1 human homolog,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,species_with_1_responding_backends,,,7,20,35,%,A backend responds if it returns >=1 human homolog,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,species_with_2_responding_backends,,,1,20,5,%,A backend responds if it returns >=1 human homolog,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,species_with_3_responding_backends,,,12,20,60,%,A backend responds if it returns >=1 human homolog,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,conflict_genes_backends_differ,,,18239,22313,81.74,%,"Conflict genes (paper's definition), all species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,conflict_genes_nested,,,13036,18239,71.47,%,One homolog set contains the other,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,conflict_genes_partial,,,373,18239,2.05,%,"Sets overlap, neither contains the other",e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,conflict_genes_disjoint,,,4830,18239,26.48,%,>=2 backends share no homolog,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,conflict_genes_no_disagreement,,,4074,22313,18.26,%,"Identical 1:many sets, or one backend only",e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Pan troglodytes,gprofiler+homologene+babelgene,14567,18743,77.72,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Pan troglodytes,gprofiler+babelgene,415,18743,2.21,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Pan troglodytes,gprofiler,209,18743,1.12,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Pan troglodytes,gprofiler+homologene,103,18743,0.55,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Pan troglodytes,homologene+babelgene,646,18743,3.45,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Pan troglodytes,homologene,2397,18743,12.79,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Pan troglodytes,babelgene,406,18743,2.17,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Macaca mulatta,gprofiler+homologene+babelgene,10758,16940,63.51,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Macaca mulatta,gprofiler,333,16940,1.97,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Macaca mulatta,gprofiler+babelgene,492,16940,2.9,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Macaca mulatta,gprofiler+homologene,110,16940,0.65,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Macaca mulatta,homologene+babelgene,713,16940,4.21,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Macaca mulatta,homologene,4088,16940,24.13,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Macaca mulatta,babelgene,446,16940,2.63,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Mus musculus,gprofiler+homologene+babelgene,14960,24292,61.58,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Mus musculus,gprofiler+babelgene,2006,24292,8.26,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Mus musculus,gprofiler+homologene,10,24292,0.04,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Mus musculus,gprofiler,624,24292,2.57,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Mus musculus,homologene+babelgene,557,24292,2.29,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Mus musculus,homologene,1828,24292,7.53,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Mus musculus,babelgene,4307,24292,17.73,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Danio rerio,gprofiler+homologene+babelgene,8763,24138,36.3,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Danio rerio,gprofiler+babelgene,1749,24138,7.25,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Danio rerio,gprofiler,1582,24138,6.55,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Danio rerio,gprofiler+homologene,364,24138,1.51,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Danio rerio,homologene+babelgene,1176,24138,4.87,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Danio rerio,homologene,4464,24138,18.49,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Danio rerio,babelgene,6040,24138,25.02,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Drosophila melanogaster,gprofiler+homologene+babelgene,2454,20799,11.8,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Drosophila melanogaster,gprofiler+babelgene,5125,20799,24.64,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Drosophila melanogaster,gprofiler+homologene,494,20799,2.38,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Drosophila melanogaster,gprofiler,7125,20799,34.26,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Drosophila melanogaster,homologene,751,20799,3.61,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Drosophila melanogaster,homologene+babelgene,801,20799,3.85,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Drosophila melanogaster,babelgene,4049,20799,19.47,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Caenorhabditis elegans,gprofiler,9170,21861,41.95,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Caenorhabditis elegans,gprofiler+babelgene,4967,21861,22.72,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Caenorhabditis elegans,gprofiler+homologene+babelgene,1907,21861,8.72,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Caenorhabditis elegans,gprofiler+homologene,338,21861,1.55,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Caenorhabditis elegans,homologene+babelgene,850,21861,3.89,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Caenorhabditis elegans,homologene,703,21861,3.22,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+02 run,euler_region,Caenorhabditis elegans,babelgene,3926,21861,17.96,%,Pairs returned by exactly these backends,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 plot,wilcoxon_jaccard,6 mammals,gprofiler vs babelgene | gprofiler vs homologene,,6,0.03125,P,"Exact paired Wilcoxon test, two-sided, unadjusted; total = number of species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 plot,wilcoxon_jaccard,6 mammals,gprofiler vs homologene | homologene vs babelgene,,6,0.4375,P,"Exact paired Wilcoxon test, two-sided, unadjusted; total = number of species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 plot,wilcoxon_jaccard,6 mammals,gprofiler vs babelgene | homologene vs babelgene,,6,0.03125,P,"Exact paired Wilcoxon test, two-sided, unadjusted; total = number of species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 plot,wilcoxon_pct_supported,6 mammals,babelgene | gprofiler,,6,0.4375,P,"Exact paired Wilcoxon test, two-sided, unadjusted; total = number of species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 plot,wilcoxon_pct_supported,6 mammals,gprofiler | homologene,,6,0.03125,P,"Exact paired Wilcoxon test, two-sided, unadjusted; total = number of species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 plot,wilcoxon_pct_supported,6 mammals,babelgene | homologene,,6,0.15625,P,"Exact paired Wilcoxon test, two-sided, unadjusted; total = number of species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 plot,wilcoxon_pct_supported_testable,6 mammals,babelgene | gprofiler,,6,0.5625,P,"Exact paired Wilcoxon test, two-sided, unadjusted; total = number of species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 plot,wilcoxon_pct_supported_testable,6 mammals,gprofiler | homologene,,6,0.03125,P,"Exact paired Wilcoxon test, two-sided, unadjusted; total = number of species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 plot,wilcoxon_pct_supported_testable,6 mammals,babelgene | homologene,,6,0.03125,P,"Exact paired Wilcoxon test, two-sided, unadjusted; total = number of species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,n_method1,mean of 6 mammals,gprofiler+homologene,,6,15159.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11693,17600
+08 run,n_method1,mean of 6 mammals,gprofiler+babelgene,,6,15159.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11693,17600
+08 run,n_method1,mean of 6 mammals,homologene+babelgene,,6,16901,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,15669,17713
+08 run,n_method2,mean of 6 mammals,gprofiler+homologene,,6,16901,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,15669,17713
+08 run,n_method2,mean of 6 mammals,gprofiler+babelgene,,6,16498.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,12409,21830
+08 run,n_method2,mean of 6 mammals,homologene+babelgene,,6,16498.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,12409,21830
+08 run,n_intersect,mean of 6 mammals,gprofiler+homologene,,6,13670.5,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,10868,14970
+08 run,n_intersect,mean of 6 mammals,gprofiler+babelgene,,6,14481.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11250,16966
+08 run,n_intersect,mean of 6 mammals,homologene+babelgene,,6,14319.3333,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11471,15517
+08 run,n_union,mean of 6 mammals,gprofiler+homologene,,6,18390.1667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,16494,19985
+08 run,n_union,mean of 6 mammals,gprofiler+babelgene,,6,17176.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,12852,22464
+08 run,n_union,mean of 6 mammals,homologene+babelgene,,6,19080.3333,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,16607,23668
+08 run,jaccard,mean of 6 mammals,gprofiler+homologene,,6,0.7425,Jaccard,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,0.6589,0.8
+08 run,jaccard,mean of 6 mammals,gprofiler+babelgene,,6,0.8504,Jaccard,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,0.7553,0.9166
+08 run,jaccard,mean of 6 mammals,homologene+babelgene,,6,0.7545,Jaccard,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,0.6556,0.8288
+08 run,n_genes_both,mean of 6 mammals,gprofiler+homologene,,6,13920.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11192,15135
+08 run,n_genes_both,mean of 6 mammals,gprofiler+babelgene,,6,14194.8333,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11259,15876
+08 run,n_genes_both,mean of 6 mammals,homologene+babelgene,,6,14341.3333,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11492,15595
+08 run,jaccard_genes_both,mean of 6 mammals,gprofiler+homologene,,6,0.9296,Jaccard,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,0.8827,0.9666
+08 run,jaccard_genes_both,mean of 6 mammals,gprofiler+babelgene,,6,0.9239,Jaccard,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,0.8443,0.9671
+08 run,jaccard_genes_both,mean of 6 mammals,homologene+babelgene,,6,0.923,Jaccard,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,0.8105,0.9689
+08 run,jaccard_union_input,mean of 6 mammals,gprofiler+homologene,,6,0.5447,Jaccard,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,0.4161,0.6275
+08 run,jaccard_union_input,mean of 6 mammals,gprofiler+babelgene,,6,0.7156,Jaccard,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,0.6298,0.7993
+08 run,jaccard_union_input,mean of 6 mammals,homologene+babelgene,,6,0.606,Jaccard,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,0.4837,0.7164
+08 run,jaccard_genes_both_union_input,mean of 6 mammals,gprofiler+homologene,,6,0.9296,Jaccard,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,0.8827,0.9666
+08 run,jaccard_genes_both_union_input,mean of 6 mammals,gprofiler+babelgene,,6,0.9073,Jaccard,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,0.7982,0.9577
+08 run,jaccard_genes_both_union_input,mean of 6 mammals,homologene+babelgene,,6,0.923,Jaccard,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,0.8105,0.9689
+08 run,n_mappings,mean of 6 mammals,gprofiler,,6,15159.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11693,17600
+08 run,n_mappings,mean of 6 mammals,homologene,,6,16901,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,15669,17713
+08 run,n_mappings,mean of 6 mammals,babelgene,,6,16498.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,12409,21830
+08 run,n_supported,mean of 6 mammals,gprofiler,,6,14565,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11360,16976
+08 run,n_supported,mean of 6 mammals,homologene,,6,14402.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11581,15527
+08 run,n_supported,mean of 6 mammals,babelgene,,6,15213.8333,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11963,17523
+08 run,pct_supported,mean of 6 mammals,gprofiler,,6,96.1667,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,91.68,98.63
+08 run,pct_supported,mean of 6 mammals,homologene,,6,85.0533,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,73.91,89.47
+08 run,pct_supported,mean of 6 mammals,babelgene,,6,93.135,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,80.27,98.61
+08 run,n_testable,mean of 6 mammals,gprofiler,,6,15034,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11676,17410
+08 run,n_testable,mean of 6 mammals,homologene,,6,14556.8333,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11726,15730
+08 run,n_testable,mean of 6 mammals,babelgene,,6,16180,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,12362,20788
+08 run,pct_supported_testable,mean of 6 mammals,gprofiler,,6,96.92,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,93.24,98.88
+08 run,pct_supported_testable,mean of 6 mammals,homologene,,6,98.9367,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,98.31,99.49
+08 run,pct_supported_testable,mean of 6 mammals,babelgene,,6,94.65,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,84.29,98.8
+08 run,n_input_genes,mean of 6 mammals,gprofiler,,6,19042.5,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,16816,21207
+08 run,n_input_genes,mean of 6 mammals,homologene,,6,19042.5,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,16816,21207
+08 run,n_input_genes,mean of 6 mammals,babelgene,,6,19042.5,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,16816,21207
+08 run,n_genes_mapped,mean of 6 mammals,gprofiler,,6,14407.5,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11435,16036
+08 run,n_genes_mapped,mean of 6 mammals,homologene,,6,16743.5,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,15472,17456
+08 run,n_genes_mapped,mean of 6 mammals,babelgene,,6,14916.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11759,16754
+08 run,pct_input_mapped,mean of 6 mammals,gprofiler,,6,75.5983,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,68,80.7
+08 run,pct_input_mapped,mean of 6 mammals,homologene,,6,88.2683,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,81.22,93.33
+08 run,pct_input_mapped,mean of 6 mammals,babelgene,,6,78.2417,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,69.93,83.07
+08 run,pct_supported_by_gprofiler,mean of 6 mammals,homologene,,6,80.7067,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,69.36,86.26
+08 run,pct_supported_by_gprofiler,mean of 6 mammals,babelgene,,6,88.5267,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,77.72,93.44
+08 run,pct_supported_by_homologene,mean of 6 mammals,gprofiler,,6,90.5067,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,84.2,95.92
+08 run,pct_supported_by_homologene,mean of 6 mammals,babelgene,,6,88.025,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,71.08,95.22
+08 run,pct_supported_by_babelgene,mean of 6 mammals,gprofiler,,6,95.5883,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,91.28,97.96
+08 run,pct_supported_by_babelgene,mean of 6 mammals,homologene,,6,84.5567,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,73.21,89.41
+08 run,n_supported_loo,mean of 6 mammals,gprofiler,,6,14398.1667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11282,16582
+08 run,n_supported_loo,mean of 6 mammals,homologene,,6,14273,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11367,15489
+08 run,n_supported_loo,mean of 6 mammals,babelgene,,6,14904.8333,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11662,17089
+08 run,pct_supported_loo,mean of 6 mammals,gprofiler,,6,95.1167,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,90.46,98.48
+08 run,pct_supported_loo,mean of 6 mammals,homologene,,6,84.275,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,72.54,89.25
+08 run,pct_supported_loo,mean of 6 mammals,babelgene,,6,91.2367,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,78.28,96.15
+08 run,pct_babelgene_lists_ensembl,mean of 6 mammals,babelgene,,6,89.74,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,80.64,94.15
+08 run,pct_babelgene_lists_homologene,mean of 6 mammals,babelgene,,6,87.465,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,71.65,94.62
+08 run,n_input_genes_union_input,mean of 6 mammals,gprofiler,,6,30801,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,21879,59797
+08 run,n_input_genes_union_input,mean of 6 mammals,homologene,,6,30801,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,21879,59797
+08 run,n_input_genes_union_input,mean of 6 mammals,babelgene,,6,30801,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,21879,59797
+08 run,n_mappings_union_input,mean of 6 mammals,gprofiler,,6,22063.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,19058,25137
+08 run,n_mappings_union_input,mean of 6 mammals,homologene,,6,16901,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,15669,17713
+08 run,n_mappings_union_input,mean of 6 mammals,babelgene,,6,21414.8333,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,17937,29356
+08 run,n_genes_mapped_union_input,mean of 6 mammals,gprofiler,,6,19107.1667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,17292,21447
+08 run,n_genes_mapped_union_input,mean of 6 mammals,homologene,,6,16743.5,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,15472,17456
+08 run,n_genes_mapped_union_input,mean of 6 mammals,babelgene,,6,18552,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,17234,20070
+08 run,n_supported_union_input,mean of 6 mammals,gprofiler,,6,18087.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,16545,21068
+08 run,n_supported_union_input,mean of 6 mammals,homologene,,6,14402.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11581,15527
+08 run,n_supported_union_input,mean of 6 mammals,babelgene,,6,18736.5,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,17312,21615
+08 run,pct_supported_union_input,mean of 6 mammals,gprofiler,,6,82.41,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,73.5,90.21
+08 run,pct_supported_union_input,mean of 6 mammals,homologene,,6,85.0533,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,73.91,89.47
+08 run,pct_supported_union_input,mean of 6 mammals,babelgene,,6,88.7583,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,73.63,96.52
+08 run,pct_supported_loo_union_input,mean of 6 mammals,gprofiler,,6,79.9083,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,72.89,89.02
+08 run,pct_supported_loo_union_input,mean of 6 mammals,homologene,,6,84.275,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,72.54,89.25
+08 run,pct_supported_loo_union_input,mean of 6 mammals,babelgene,,6,85.5383,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,69.06,92.25
+08 run,n_testable_union_input,mean of 6 mammals,gprofiler,,6,18803.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,17203,22153
+08 run,n_testable_union_input,mean of 6 mammals,homologene,,6,14556.8333,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,11726,15730
+08 run,n_testable_union_input,mean of 6 mammals,babelgene,,6,20187.6667,count,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,17577,26423
+08 run,pct_supported_testable_union_input,mean of 6 mammals,gprofiler,,6,96.2733,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,92.86,98.71
+08 run,pct_supported_testable_union_input,mean of 6 mammals,homologene,,6,98.9367,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,98.31,99.49
+08 run,pct_supported_testable_union_input,mean of 6 mammals,babelgene,,6,93.5783,%,total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,81.8,98.49
+08 run,input_symbols_not_in_gprofiler_list,Pan troglodytes,,4795,18703,25.64,%,HomoloGene symbols not in g:Profiler's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,input_symbols_not_recognised_by_gprofiler,Pan troglodytes,,3238,18703,17.31,%,HomoloGene symbols g:Profiler does not recognise,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_pairs_gene_mapped_by_no_other_backend,Pan troglodytes,homologene,2271,17713,12.82,%,Share of homologene's pairs,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_listed,Pan troglodytes,homologene,2263,2271,99.65,%,Share of those pairs whose symbol is in neither g:Profiler's nor babelgene's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_recognised,Pan troglodytes,homologene,2247,2271,98.94,%,"As above, but g:Profiler does not recognise the symbol at all, not even as an alias",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,input_symbols_not_in_gprofiler_list,Macaca mulatta,,5685,16816,33.81,%,HomoloGene symbols not in g:Profiler's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,input_symbols_not_recognised_by_gprofiler,Macaca mulatta,,4992,16816,29.69,%,HomoloGene symbols g:Profiler does not recognise,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_pairs_gene_mapped_by_no_other_backend,Macaca mulatta,homologene,3943,15669,25.16,%,Share of homologene's pairs,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_listed,Macaca mulatta,homologene,3933,3943,99.75,%,Share of those pairs whose symbol is in neither g:Profiler's nor babelgene's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_recognised,Macaca mulatta,homologene,3903,3943,98.99,%,"As above, but g:Profiler does not recognise the symbol at all, not even as an alias",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,input_symbols_not_in_gprofiler_list,Bos taurus,,4277,18796,22.75,%,HomoloGene symbols not in g:Profiler's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,input_symbols_not_recognised_by_gprofiler,Bos taurus,,3758,18796,19.99,%,HomoloGene symbols g:Profiler does not recognise,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_pairs_gene_mapped_by_no_other_backend,Bos taurus,homologene,2052,16946,12.11,%,Share of homologene's pairs,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_listed,Bos taurus,homologene,2048,2052,99.81,%,Share of those pairs whose symbol is in neither g:Profiler's nor babelgene's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_recognised,Bos taurus,homologene,2036,2052,99.22,%,"As above, but g:Profiler does not recognise the symbol at all, not even as an alias",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,input_symbols_not_in_gprofiler_list,Canis lupus familiaris,,4102,18117,22.64,%,HomoloGene symbols not in g:Profiler's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,input_symbols_not_recognised_by_gprofiler,Canis lupus familiaris,,3246,18117,17.92,%,HomoloGene symbols g:Profiler does not recognise,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_pairs_gene_mapped_by_no_other_backend,Canis lupus familiaris,homologene,2077,16734,12.41,%,Share of homologene's pairs,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_listed,Canis lupus familiaris,homologene,2064,2077,99.37,%,Share of those pairs whose symbol is in neither g:Profiler's nor babelgene's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_recognised,Canis lupus familiaris,homologene,2041,2077,98.27,%,"As above, but g:Profiler does not recognise the symbol at all, not even as an alias",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,input_symbols_not_in_gprofiler_list,Mus musculus,,3552,21207,16.75,%,HomoloGene symbols not in g:Profiler's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,input_symbols_not_recognised_by_gprofiler,Mus musculus,,3438,21207,16.21,%,HomoloGene symbols g:Profiler does not recognise,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_pairs_gene_mapped_by_no_other_backend,Mus musculus,homologene,1625,17355,9.36,%,Share of homologene's pairs,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_listed,Mus musculus,homologene,1603,1625,98.65,%,Share of those pairs whose symbol is in neither g:Profiler's nor babelgene's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_recognised,Mus musculus,homologene,1597,1625,98.28,%,"As above, but g:Profiler does not recognise the symbol at all, not even as an alias",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,input_symbols_not_in_gprofiler_list,Rattus norvegicus,,5504,20616,26.7,%,HomoloGene symbols not in g:Profiler's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,input_symbols_not_recognised_by_gprofiler,Rattus norvegicus,,4758,20616,23.08,%,HomoloGene symbols g:Profiler does not recognise,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_pairs_gene_mapped_by_no_other_backend,Rattus norvegicus,homologene,2097,16989,12.34,%,Share of homologene's pairs,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_listed,Rattus norvegicus,homologene,2081,2097,99.24,%,Share of those pairs whose symbol is in neither g:Profiler's nor babelgene's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_recognised,Rattus norvegicus,homologene,2067,2097,98.57,%,"As above, but g:Profiler does not recognise the symbol at all, not even as an alias",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,input_symbols_not_in_gprofiler_list,all 6 mammals (pooled),,27915,114255,24.43,%,HomoloGene symbols not in g:Profiler's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,input_symbols_not_recognised_by_gprofiler,all 6 mammals (pooled),,23430,114255,20.51,%,HomoloGene symbols g:Profiler does not recognise,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_pairs_gene_mapped_by_no_other_backend,all 6 mammals (pooled),homologene,14065,101406,13.87,%,Share of homologene's pairs,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_listed,all 6 mammals (pooled),homologene,13992,14065,99.48,%,Share of those pairs whose symbol is in neither g:Profiler's nor babelgene's gene list,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,homologene_only_symbol_not_recognised,all 6 mammals (pooled),homologene,13891,14065,98.76,%,"As above, but g:Profiler does not recognise the symbol at all, not even as an alias",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,n_mappings_union_input_homologeneData2,mean of 6 mammals,gprofiler,,6,22063.6667,count,homologene with its updated table; total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,19058,25137
+08 run,n_mappings_union_input_homologeneData2,mean of 6 mammals,homologene,,6,16626.3333,count,homologene with its updated table; total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,15200,17276
+08 run,n_mappings_union_input_homologeneData2,mean of 6 mammals,babelgene,,6,21414.8333,count,homologene with its updated table; total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,17937,29356
+08 run,n_genes_mapped_union_input_homologeneData2,mean of 6 mammals,gprofiler,,6,19107.1667,count,homologene with its updated table; total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,17292,21447
+08 run,n_genes_mapped_union_input_homologeneData2,mean of 6 mammals,homologene,,6,16481.3333,count,homologene with its updated table; total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,15021,17158
+08 run,n_genes_mapped_union_input_homologeneData2,mean of 6 mammals,babelgene,,6,18552,count,homologene with its updated table; total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,17234,20070
+08 run,pct_supported_union_input_homologeneData2,mean of 6 mammals,gprofiler,,6,82.26,%,homologene with its updated table; total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,73.19,90.03
+08 run,pct_supported_union_input_homologeneData2,mean of 6 mammals,homologene,,6,94.6667,%,homologene with its updated table; total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,92.77,96.27
+08 run,pct_supported_union_input_homologeneData2,mean of 6 mammals,babelgene,,6,89.4233,%,homologene with its updated table; total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,74.03,96.96
+08 run,pct_supported_testable_union_input_homologeneData2,mean of 6 mammals,gprofiler,,6,96.4067,%,homologene with its updated table; total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,93.12,98.9
+08 run,pct_supported_testable_union_input_homologeneData2,mean of 6 mammals,homologene,,6,99.2667,%,homologene with its updated table; total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,98.92,99.47
+08 run,pct_supported_testable_union_input_homologeneData2,mean of 6 mammals,babelgene,,6,93.7133,%,homologene with its updated table; total = number of species,e114_eg62_p19_9dc92ac8,2026-12-19,81.96,98.53
+08 run,hcop_sources,,babelgene,,,14,count,Distinct sources in babelgene 22.9,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_sources_per_pair_min,,babelgene,,,2,count,,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_sources_per_pair_max,,babelgene,,,12,count,,e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,Panther,294829,387683,76.05,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,Ensembl,293993,387683,75.83,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,OrthoDB,237152,387683,61.17,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,OMA,222761,387683,57.46,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,NCBI,193382,387683,49.88,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,Treefam,179449,387683,46.29,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,Inparanoid,168184,387683,43.38,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,EggNOG,165299,387683,42.64,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,HomoloGene,145535,387683,37.54,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,PhylomeDB,70578,387683,18.21,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,OrthoMCL,69462,387683,17.92,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,HGNC,17782,387683,4.59,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,ZFIN,16405,387683,4.23,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,
+08 run,hcop_rows_listing_source,,PomBase,4746,387683,1.22,%,"Share of all rows in babelgene's table, 19 species",e114_eg62_p19_9dc92ac8,2026-12-19,,

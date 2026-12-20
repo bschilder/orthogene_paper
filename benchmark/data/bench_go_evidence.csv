@@ -1,0 +1,369 @@
+benchmark,species,ontology,annotation,unit,category,n,total,pct,orgdb_version
+04,human,BP,direct,gene-term pairs,only homology codes or IEA,95571,161835,59.05,3.22.0
+04,human,BP,direct,gene-term pairs,any experimental code,50522,161835,31.22,3.22.0
+04,mouse,BP,direct,gene-term pairs,only homology codes or IEA,103297,177746,58.11,3.22.0
+04,mouse,BP,direct,gene-term pairs,any experimental code,65752,177746,36.99,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",IEA,92580,208772,44.35,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",IDA,30390,208772,14.56,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",IBA,24889,208772,11.92,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",IMP,20093,208772,9.62,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",ISS,18954,208772,9.08,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",TAS,11150,208772,5.34,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",NAS,6471,208772,3.1,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",IGI,1744,208772,0.84,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",IEP,884,208772,0.42,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",IC,793,208772,0.38,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",ISO,226,208772,0.11,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",IPI,150,208772,0.07,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",HMP,148,208772,0.07,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",ND,96,208772,0.05,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",HDA,89,208772,0.04,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",EXP,67,208772,0.03,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",HEP,45,208772,0.02,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",ISA,2,208772,0,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by code",ISM,1,208772,0,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",IEA,83523,268226,31.14,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",ISO,58002,268226,21.62,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",IMP,43815,268226,16.34,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",IBA,26429,268226,9.85,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",IDA,17446,268226,6.5,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",ISS,17105,268226,6.38,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",IGI,8720,268226,3.25,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",ND,4886,268226,1.82,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",NAS,2553,268226,0.95,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",ISA,2186,268226,0.81,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",IEP,1517,268226,0.57,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",TAS,1418,268226,0.53,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",IC,247,268226,0.09,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",IPI,175,268226,0.07,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",EXP,142,268226,0.05,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",RCA,61,268226,0.02,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by code",HDA,1,268226,0,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by group",electronic (IEA),92580,208772,44.35,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by group",experimental,53610,208772,25.68,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by group",orthology / similarity / phylogeny,44072,208772,21.11,3.22.0
+04,human,BP,direct,"gene-term-evidence rows, by group","other (author/curator statement, ND, RCA)",18510,208772,8.87,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by group",orthology / similarity / phylogeny,103722,268226,38.67,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by group",electronic (IEA),83523,268226,31.14,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by group",experimental,71816,268226,26.77,3.22.0
+04,mouse,BP,direct,"gene-term-evidence rows, by group","other (author/curator statement, ND, RCA)",9165,268226,3.42,3.22.0
+07,chimp,BP,direct,gene-term pairs,any IEA,65042,65042,100,3.22.0
+07,chimp,BP,direct,gene-term pairs,only homology codes or IEA,65042,65042,100,3.22.0
+07,chimp,BP,direct,gene-term pairs,only IEA,65042,65042,100,3.22.0
+07,chimp,BP,direct,gene-term pairs,any experimental code,0,65042,0,3.22.0
+07,chimp,BP,direct,gene-term pairs,any homology code,0,65042,0,3.22.0
+07,fly,BP,direct,gene-term pairs,any experimental code,25780,42799,60.24,3.22.0
+07,fly,BP,direct,gene-term pairs,only homology codes or IEA,14808,42799,34.6,3.22.0
+07,fly,BP,direct,gene-term pairs,any homology code,13619,42799,31.82,3.22.0
+07,fly,BP,direct,gene-term pairs,any IEA,5882,42799,13.74,3.22.0
+07,fly,BP,direct,gene-term pairs,only IEA,3514,42799,8.21,3.22.0
+07,human,BP,direct,gene-term pairs,only homology codes or IEA,95571,161739,59.09,3.22.0
+07,human,BP,direct,gene-term pairs,any IEA,92580,161739,57.24,3.22.0
+07,human,BP,direct,gene-term pairs,only IEA,63309,161739,39.14,3.22.0
+07,human,BP,direct,gene-term pairs,any experimental code,50522,161739,31.24,3.22.0
+07,human,BP,direct,gene-term pairs,any homology code,42229,161739,26.11,3.22.0
+07,macaque,BP,direct,gene-term pairs,any IEA,61274,61274,100,3.22.0
+07,macaque,BP,direct,gene-term pairs,only homology codes or IEA,61274,61274,100,3.22.0
+07,macaque,BP,direct,gene-term pairs,only IEA,61274,61274,100,3.22.0
+07,macaque,BP,direct,gene-term pairs,any experimental code,0,61274,0,3.22.0
+07,macaque,BP,direct,gene-term pairs,any homology code,0,61274,0,3.22.0
+07,mouse,BP,direct,gene-term pairs,only homology codes or IEA,103297,172860,59.76,3.22.0
+07,mouse,BP,direct,gene-term pairs,any IEA,83523,172860,48.32,3.22.0
+07,mouse,BP,direct,gene-term pairs,any homology code,80282,172860,46.44,3.22.0
+07,mouse,BP,direct,gene-term pairs,any experimental code,65752,172860,38.04,3.22.0
+07,mouse,BP,direct,gene-term pairs,only IEA,35337,172860,20.44,3.22.0
+07,rat,BP,direct,gene-term pairs,only homology codes or IEA,143883,170859,84.21,3.22.0
+07,rat,BP,direct,gene-term pairs,any homology code,116793,170859,68.36,3.22.0
+07,rat,BP,direct,gene-term pairs,any IEA,76709,170859,44.9,3.22.0
+07,rat,BP,direct,gene-term pairs,only IEA,31585,170859,18.49,3.22.0
+07,rat,BP,direct,gene-term pairs,any experimental code,25819,170859,15.11,3.22.0
+07,worm,BP,direct,gene-term pairs,only homology codes or IEA,20847,32822,63.52,3.22.0
+07,worm,BP,direct,gene-term pairs,any IEA,13545,32822,41.27,3.22.0
+07,worm,BP,direct,gene-term pairs,any experimental code,11372,32822,34.65,3.22.0
+07,worm,BP,direct,gene-term pairs,only IEA,10996,32822,33.5,3.22.0
+07,worm,BP,direct,gene-term pairs,any homology code,10761,32822,32.79,3.22.0
+07,zebrafish,BP,direct,gene-term pairs,only homology codes or IEA,51809,69450,74.6,3.22.0
+07,zebrafish,BP,direct,gene-term pairs,any IEA,29201,69450,42.05,3.22.0
+07,zebrafish,BP,direct,gene-term pairs,any homology code,28837,69450,41.52,3.22.0
+07,zebrafish,BP,direct,gene-term pairs,only IEA,24104,69450,34.71,3.22.0
+07,zebrafish,BP,direct,gene-term pairs,any experimental code,17557,69450,25.28,3.22.0
+07,chimp,BP+MF+CC,direct,gene-term pairs,any IEA,140201,140201,100,3.22.0
+07,chimp,BP+MF+CC,direct,gene-term pairs,only homology codes or IEA,140201,140201,100,3.22.0
+07,chimp,BP+MF+CC,direct,gene-term pairs,only IEA,140201,140201,100,3.22.0
+07,chimp,BP+MF+CC,direct,gene-term pairs,any experimental code,0,140201,0,3.22.0
+07,chimp,BP+MF+CC,direct,gene-term pairs,any homology code,0,140201,0,3.22.0
+07,fly,BP+MF+CC,direct,gene-term pairs,only homology codes or IEA,44690,91853,48.65,3.22.0
+07,fly,BP+MF+CC,direct,gene-term pairs,any experimental code,43069,91853,46.89,3.22.0
+07,fly,BP+MF+CC,direct,gene-term pairs,any homology code,39979,91853,43.52,3.22.0
+07,fly,BP+MF+CC,direct,gene-term pairs,any IEA,20325,91853,22.13,3.22.0
+07,fly,BP+MF+CC,direct,gene-term pairs,only IEA,12080,91853,13.15,3.22.0
+07,human,BP+MF+CC,direct,gene-term pairs,any IEA,212967,360937,59,3.22.0
+07,human,BP+MF+CC,direct,gene-term pairs,only homology codes or IEA,193614,360937,53.64,3.22.0
+07,human,BP+MF+CC,direct,gene-term pairs,any experimental code,133267,360937,36.92,3.22.0
+07,human,BP+MF+CC,direct,gene-term pairs,only IEA,132871,360937,36.81,3.22.0
+07,human,BP+MF+CC,direct,gene-term pairs,any homology code,90827,360937,25.16,3.22.0
+07,macaque,BP+MF+CC,direct,gene-term pairs,any IEA,131190,131190,100,3.22.0
+07,macaque,BP+MF+CC,direct,gene-term pairs,only homology codes or IEA,131190,131190,100,3.22.0
+07,macaque,BP+MF+CC,direct,gene-term pairs,only IEA,131190,131190,100,3.22.0
+07,macaque,BP+MF+CC,direct,gene-term pairs,any experimental code,0,131190,0,3.22.0
+07,macaque,BP+MF+CC,direct,gene-term pairs,any homology code,0,131190,0,3.22.0
+07,mouse,BP+MF+CC,direct,gene-term pairs,only homology codes or IEA,253839,369844,68.63,3.22.0
+07,mouse,BP+MF+CC,direct,gene-term pairs,any IEA,221828,369844,59.98,3.22.0
+07,mouse,BP+MF+CC,direct,gene-term pairs,any homology code,187170,369844,50.61,3.22.0
+07,mouse,BP+MF+CC,direct,gene-term pairs,any experimental code,107867,369844,29.17,3.22.0
+07,mouse,BP+MF+CC,direct,gene-term pairs,only IEA,98160,369844,26.54,3.22.0
+07,rat,BP+MF+CC,direct,gene-term pairs,only homology codes or IEA,297633,348052,85.51,3.22.0
+07,rat,BP+MF+CC,direct,gene-term pairs,any homology code,213827,348052,61.44,3.22.0
+07,rat,BP+MF+CC,direct,gene-term pairs,any IEA,195119,348052,56.06,3.22.0
+07,rat,BP+MF+CC,direct,gene-term pairs,only IEA,96682,348052,27.78,3.22.0
+07,rat,BP+MF+CC,direct,gene-term pairs,any experimental code,47806,348052,13.74,3.22.0
+07,worm,BP+MF+CC,direct,gene-term pairs,only homology codes or IEA,71123,91751,77.52,3.22.0
+07,worm,BP+MF+CC,direct,gene-term pairs,any IEA,54287,91751,59.17,3.22.0
+07,worm,BP+MF+CC,direct,gene-term pairs,only IEA,43301,91751,47.19,3.22.0
+07,worm,BP+MF+CC,direct,gene-term pairs,any homology code,30665,91751,33.42,3.22.0
+07,worm,BP+MF+CC,direct,gene-term pairs,any experimental code,19525,91751,21.28,3.22.0
+07,zebrafish,BP+MF+CC,direct,gene-term pairs,only homology codes or IEA,156207,177277,88.11,3.22.0
+07,zebrafish,BP+MF+CC,direct,gene-term pairs,any IEA,107816,177277,60.82,3.22.0
+07,zebrafish,BP+MF+CC,direct,gene-term pairs,only IEA,84995,177277,47.94,3.22.0
+07,zebrafish,BP+MF+CC,direct,gene-term pairs,any homology code,73381,177277,41.39,3.22.0
+07,zebrafish,BP+MF+CC,direct,gene-term pairs,any experimental code,20841,177277,11.76,3.22.0
+07,chimp,CC,direct,gene-term pairs,any IEA,40575,40575,100,3.22.0
+07,chimp,CC,direct,gene-term pairs,only homology codes or IEA,40575,40575,100,3.22.0
+07,chimp,CC,direct,gene-term pairs,only IEA,40575,40575,100,3.22.0
+07,chimp,CC,direct,gene-term pairs,any experimental code,0,40575,0,3.22.0
+07,chimp,CC,direct,gene-term pairs,any homology code,0,40575,0,3.22.0
+07,fly,CC,direct,gene-term pairs,any homology code,14239,24665,57.73,3.22.0
+07,fly,CC,direct,gene-term pairs,only homology codes or IEA,12977,24665,52.61,3.22.0
+07,fly,CC,direct,gene-term pairs,any experimental code,10500,24665,42.57,3.22.0
+07,fly,CC,direct,gene-term pairs,any IEA,3620,24665,14.68,3.22.0
+07,fly,CC,direct,gene-term pairs,only IEA,1748,24665,7.09,3.22.0
+07,human,CC,direct,gene-term pairs,any IEA,68474,106161,64.5,3.22.0
+07,human,CC,direct,gene-term pairs,only homology codes or IEA,51973,106161,48.96,3.22.0
+07,human,CC,direct,gene-term pairs,any experimental code,41313,106161,38.92,3.22.0
+07,human,CC,direct,gene-term pairs,only IEA,36090,106161,34,3.22.0
+07,human,CC,direct,gene-term pairs,any homology code,27629,106161,26.03,3.22.0
+07,macaque,CC,direct,gene-term pairs,any IEA,37665,37665,100,3.22.0
+07,macaque,CC,direct,gene-term pairs,only homology codes or IEA,37665,37665,100,3.22.0
+07,macaque,CC,direct,gene-term pairs,only IEA,37665,37665,100,3.22.0
+07,macaque,CC,direct,gene-term pairs,any experimental code,0,37665,0,3.22.0
+07,macaque,CC,direct,gene-term pairs,any homology code,0,37665,0,3.22.0
+07,mouse,CC,direct,gene-term pairs,only homology codes or IEA,80252,106892,75.08,3.22.0
+07,mouse,CC,direct,gene-term pairs,any IEA,77309,106892,72.32,3.22.0
+07,mouse,CC,direct,gene-term pairs,any homology code,60612,106892,56.7,3.22.0
+07,mouse,CC,direct,gene-term pairs,only IEA,31502,106892,29.47,3.22.0
+07,mouse,CC,direct,gene-term pairs,any experimental code,23177,106892,21.68,3.22.0
+07,rat,CC,direct,gene-term pairs,only homology codes or IEA,83127,95062,87.45,3.22.0
+07,rat,CC,direct,gene-term pairs,any IEA,65180,95062,68.57,3.22.0
+07,rat,CC,direct,gene-term pairs,any homology code,52800,95062,55.54,3.22.0
+07,rat,CC,direct,gene-term pairs,only IEA,34482,95062,36.27,3.22.0
+07,rat,CC,direct,gene-term pairs,any experimental code,11276,95062,11.86,3.22.0
+07,worm,CC,direct,gene-term pairs,only homology codes or IEA,23287,28452,81.85,3.22.0
+07,worm,CC,direct,gene-term pairs,any IEA,18271,28452,64.22,3.22.0
+07,worm,CC,direct,gene-term pairs,only IEA,13759,28452,48.36,3.22.0
+07,worm,CC,direct,gene-term pairs,any homology code,10737,28452,37.74,3.22.0
+07,worm,CC,direct,gene-term pairs,any experimental code,4767,28452,16.75,3.22.0
+07,zebrafish,CC,direct,gene-term pairs,only homology codes or IEA,51516,52756,97.65,3.22.0
+07,zebrafish,CC,direct,gene-term pairs,any IEA,37448,52756,70.98,3.22.0
+07,zebrafish,CC,direct,gene-term pairs,only IEA,27667,52756,52.44,3.22.0
+07,zebrafish,CC,direct,gene-term pairs,any homology code,24286,52756,46.03,3.22.0
+07,zebrafish,CC,direct,gene-term pairs,any experimental code,1145,52756,2.17,3.22.0
+07,chimp,MF,direct,gene-term pairs,any IEA,34584,34584,100,3.22.0
+07,chimp,MF,direct,gene-term pairs,only homology codes or IEA,34584,34584,100,3.22.0
+07,chimp,MF,direct,gene-term pairs,only IEA,34584,34584,100,3.22.0
+07,chimp,MF,direct,gene-term pairs,any experimental code,0,34584,0,3.22.0
+07,chimp,MF,direct,gene-term pairs,any homology code,0,34584,0,3.22.0
+07,fly,MF,direct,gene-term pairs,only homology codes or IEA,16905,24389,69.31,3.22.0
+07,fly,MF,direct,gene-term pairs,any homology code,12121,24389,49.7,3.22.0
+07,fly,MF,direct,gene-term pairs,any IEA,10823,24389,44.38,3.22.0
+07,fly,MF,direct,gene-term pairs,only IEA,6818,24389,27.96,3.22.0
+07,fly,MF,direct,gene-term pairs,any experimental code,6789,24389,27.84,3.22.0
+07,human,MF,direct,gene-term pairs,any IEA,51913,93037,55.8,3.22.0
+07,human,MF,direct,gene-term pairs,only homology codes or IEA,46070,93037,49.52,3.22.0
+07,human,MF,direct,gene-term pairs,any experimental code,41432,93037,44.53,3.22.0
+07,human,MF,direct,gene-term pairs,only IEA,33472,93037,35.98,3.22.0
+07,human,MF,direct,gene-term pairs,any homology code,20969,93037,22.54,3.22.0
+07,macaque,MF,direct,gene-term pairs,any IEA,32251,32251,100,3.22.0
+07,macaque,MF,direct,gene-term pairs,only homology codes or IEA,32251,32251,100,3.22.0
+07,macaque,MF,direct,gene-term pairs,only IEA,32251,32251,100,3.22.0
+07,macaque,MF,direct,gene-term pairs,any experimental code,0,32251,0,3.22.0
+07,macaque,MF,direct,gene-term pairs,any homology code,0,32251,0,3.22.0
+07,mouse,MF,direct,gene-term pairs,only homology codes or IEA,70290,90092,78.02,3.22.0
+07,mouse,MF,direct,gene-term pairs,any IEA,60996,90092,67.7,3.22.0
+07,mouse,MF,direct,gene-term pairs,any homology code,46276,90092,51.37,3.22.0
+07,mouse,MF,direct,gene-term pairs,only IEA,31321,90092,34.77,3.22.0
+07,mouse,MF,direct,gene-term pairs,any experimental code,18938,90092,21.02,3.22.0
+07,rat,MF,direct,gene-term pairs,only homology codes or IEA,70623,82131,85.99,3.22.0
+07,rat,MF,direct,gene-term pairs,any IEA,53230,82131,64.81,3.22.0
+07,rat,MF,direct,gene-term pairs,any homology code,44234,82131,53.86,3.22.0
+07,rat,MF,direct,gene-term pairs,only IEA,30615,82131,37.28,3.22.0
+07,rat,MF,direct,gene-term pairs,any experimental code,10711,82131,13.04,3.22.0
+07,worm,MF,direct,gene-term pairs,only homology codes or IEA,26989,30477,88.56,3.22.0
+07,worm,MF,direct,gene-term pairs,any IEA,22471,30477,73.73,3.22.0
+07,worm,MF,direct,gene-term pairs,only IEA,18546,30477,60.85,3.22.0
+07,worm,MF,direct,gene-term pairs,any homology code,9167,30477,30.08,3.22.0
+07,worm,MF,direct,gene-term pairs,any experimental code,3386,30477,11.11,3.22.0
+07,zebrafish,MF,direct,gene-term pairs,only homology codes or IEA,52882,55071,96.03,3.22.0
+07,zebrafish,MF,direct,gene-term pairs,any IEA,41167,55071,74.75,3.22.0
+07,zebrafish,MF,direct,gene-term pairs,only IEA,33224,55071,60.33,3.22.0
+07,zebrafish,MF,direct,gene-term pairs,any homology code,20258,55071,36.79,3.22.0
+07,zebrafish,MF,direct,gene-term pairs,any experimental code,2139,55071,3.88,3.22.0
+07,chimp,BP,propagated,gene-term pairs,any IEA,691895,691895,100,3.22.0
+07,chimp,BP,propagated,gene-term pairs,only homology codes or IEA,691895,691895,100,3.22.0
+07,chimp,BP,propagated,gene-term pairs,only IEA,691895,691895,100,3.22.0
+07,chimp,BP,propagated,gene-term pairs,any experimental code,0,691895,0,3.22.0
+07,chimp,BP,propagated,gene-term pairs,any homology code,0,691895,0,3.22.0
+07,fly,BP,propagated,gene-term pairs,any experimental code,281739,419783,67.12,3.22.0
+07,fly,BP,propagated,gene-term pairs,any homology code,173954,419783,41.44,3.22.0
+07,fly,BP,propagated,gene-term pairs,only homology codes or IEA,120215,419783,28.64,3.22.0
+07,fly,BP,propagated,gene-term pairs,any IEA,71157,419783,16.95,3.22.0
+07,fly,BP,propagated,gene-term pairs,only IEA,13686,419783,3.26,3.22.0
+07,human,BP,propagated,gene-term pairs,any IEA,749907,1284325,58.39,3.22.0
+07,human,BP,propagated,gene-term pairs,any experimental code,597518,1284325,46.52,3.22.0
+07,human,BP,propagated,gene-term pairs,only homology codes or IEA,579495,1284325,45.12,3.22.0
+07,human,BP,propagated,gene-term pairs,any homology code,529887,1284325,41.26,3.22.0
+07,human,BP,propagated,gene-term pairs,only IEA,296150,1284325,23.06,3.22.0
+07,macaque,BP,propagated,gene-term pairs,any IEA,645388,645388,100,3.22.0
+07,macaque,BP,propagated,gene-term pairs,only homology codes or IEA,645388,645388,100,3.22.0
+07,macaque,BP,propagated,gene-term pairs,only IEA,645388,645388,100,3.22.0
+07,macaque,BP,propagated,gene-term pairs,any experimental code,0,645388,0,3.22.0
+07,macaque,BP,propagated,gene-term pairs,any homology code,0,645388,0,3.22.0
+07,mouse,BP,propagated,gene-term pairs,any homology code,863338,1396887,61.8,3.22.0
+07,mouse,BP,propagated,gene-term pairs,any IEA,734590,1396887,52.59,3.22.0
+07,mouse,BP,propagated,gene-term pairs,only homology codes or IEA,718535,1396887,51.44,3.22.0
+07,mouse,BP,propagated,gene-term pairs,any experimental code,644045,1396887,46.11,3.22.0
+07,mouse,BP,propagated,gene-term pairs,only IEA,136884,1396887,9.8,3.22.0
+07,rat,BP,propagated,gene-term pairs,only homology codes or IEA,1100755,1368962,80.41,3.22.0
+07,rat,BP,propagated,gene-term pairs,any homology code,1070107,1368962,78.17,3.22.0
+07,rat,BP,propagated,gene-term pairs,any IEA,666103,1368962,48.66,3.22.0
+07,rat,BP,propagated,gene-term pairs,any experimental code,258956,1368962,18.92,3.22.0
+07,rat,BP,propagated,gene-term pairs,only IEA,153010,1368962,11.18,3.22.0
+07,worm,BP,propagated,gene-term pairs,only homology codes or IEA,157710,284582,55.42,3.22.0
+07,worm,BP,propagated,gene-term pairs,any homology code,144361,284582,50.73,3.22.0
+07,worm,BP,propagated,gene-term pairs,any experimental code,120307,284582,42.27,3.22.0
+07,worm,BP,propagated,gene-term pairs,any IEA,117082,284582,41.14,3.22.0
+07,worm,BP,propagated,gene-term pairs,only IEA,44361,284582,15.59,3.22.0
+07,zebrafish,BP,propagated,gene-term pairs,only homology codes or IEA,439319,613082,71.66,3.22.0
+07,zebrafish,BP,propagated,gene-term pairs,any homology code,388484,613082,63.37,3.22.0
+07,zebrafish,BP,propagated,gene-term pairs,any IEA,244933,613082,39.95,3.22.0
+07,zebrafish,BP,propagated,gene-term pairs,any experimental code,172283,613082,28.1,3.22.0
+07,zebrafish,BP,propagated,gene-term pairs,only IEA,92513,613082,15.09,3.22.0
+07,chimp,BP+MF+CC,propagated,gene-term pairs,any IEA,1092661,1092661,100,3.22.0
+07,chimp,BP+MF+CC,propagated,gene-term pairs,only homology codes or IEA,1092661,1092661,100,3.22.0
+07,chimp,BP+MF+CC,propagated,gene-term pairs,only IEA,1092661,1092661,100,3.22.0
+07,chimp,BP+MF+CC,propagated,gene-term pairs,any experimental code,0,1092661,0,3.22.0
+07,chimp,BP+MF+CC,propagated,gene-term pairs,any homology code,0,1092661,0,3.22.0
+07,fly,BP+MF+CC,propagated,gene-term pairs,any experimental code,374786,661273,56.68,3.22.0
+07,fly,BP+MF+CC,propagated,gene-term pairs,any homology code,342854,661273,51.85,3.22.0
+07,fly,BP+MF+CC,propagated,gene-term pairs,only homology codes or IEA,256855,661273,38.84,3.22.0
+07,fly,BP+MF+CC,propagated,gene-term pairs,any IEA,159235,661273,24.08,3.22.0
+07,fly,BP+MF+CC,propagated,gene-term pairs,only IEA,39882,661273,6.03,3.22.0
+07,human,BP+MF+CC,propagated,gene-term pairs,any IEA,1195465,1941738,61.57,3.22.0
+07,human,BP+MF+CC,propagated,gene-term pairs,any experimental code,955131,1941738,49.19,3.22.0
+07,human,BP+MF+CC,propagated,gene-term pairs,any homology code,831728,1941738,42.83,3.22.0
+07,human,BP+MF+CC,propagated,gene-term pairs,only homology codes or IEA,807489,1941738,41.59,3.22.0
+07,human,BP+MF+CC,propagated,gene-term pairs,only IEA,419486,1941738,21.6,3.22.0
+07,macaque,BP+MF+CC,propagated,gene-term pairs,any IEA,1022001,1022001,100,3.22.0
+07,macaque,BP+MF+CC,propagated,gene-term pairs,only homology codes or IEA,1022001,1022001,100,3.22.0
+07,macaque,BP+MF+CC,propagated,gene-term pairs,only IEA,1022001,1022001,100,3.22.0
+07,macaque,BP+MF+CC,propagated,gene-term pairs,any experimental code,0,1022001,0,3.22.0
+07,macaque,BP+MF+CC,propagated,gene-term pairs,any homology code,0,1022001,0,3.22.0
+07,mouse,BP+MF+CC,propagated,gene-term pairs,any homology code,1342408,2071457,64.81,3.22.0
+07,mouse,BP+MF+CC,propagated,gene-term pairs,any IEA,1256708,2071457,60.67,3.22.0
+07,mouse,BP+MF+CC,propagated,gene-term pairs,only homology codes or IEA,1172412,2071457,56.6,3.22.0
+07,mouse,BP+MF+CC,propagated,gene-term pairs,any experimental code,843455,2071457,40.72,3.22.0
+07,mouse,BP+MF+CC,propagated,gene-term pairs,only IEA,271865,2071457,13.12,3.22.0
+07,rat,BP+MF+CC,propagated,gene-term pairs,only homology codes or IEA,1627519,2009804,80.98,3.22.0
+07,rat,BP+MF+CC,propagated,gene-term pairs,any homology code,1509163,2009804,75.09,3.22.0
+07,rat,BP+MF+CC,propagated,gene-term pairs,any IEA,1138851,2009804,56.66,3.22.0
+07,rat,BP+MF+CC,propagated,gene-term pairs,any experimental code,365768,2009804,18.2,3.22.0
+07,rat,BP+MF+CC,propagated,gene-term pairs,only IEA,316801,2009804,15.76,3.22.0
+07,worm,BP+MF+CC,propagated,gene-term pairs,only homology codes or IEA,348482,521747,66.79,3.22.0
+07,worm,BP+MF+CC,propagated,gene-term pairs,any IEA,281618,521747,53.98,3.22.0
+07,worm,BP+MF+CC,propagated,gene-term pairs,any homology code,280700,521747,53.8,3.22.0
+07,worm,BP+MF+CC,propagated,gene-term pairs,any experimental code,163977,521747,31.43,3.22.0
+07,worm,BP+MF+CC,propagated,gene-term pairs,only IEA,122917,521747,23.56,3.22.0
+07,zebrafish,BP+MF+CC,propagated,gene-term pairs,only homology codes or IEA,859081,1052536,81.62,3.22.0
+07,zebrafish,BP+MF+CC,propagated,gene-term pairs,any homology code,678888,1052536,64.5,3.22.0
+07,zebrafish,BP+MF+CC,propagated,gene-term pairs,any IEA,570165,1052536,54.17,3.22.0
+07,zebrafish,BP+MF+CC,propagated,gene-term pairs,only IEA,235278,1052536,22.35,3.22.0
+07,zebrafish,BP+MF+CC,propagated,gene-term pairs,any experimental code,191173,1052536,18.16,3.22.0
+07,chimp,CC,propagated,gene-term pairs,any IEA,221050,221050,100,3.22.0
+07,chimp,CC,propagated,gene-term pairs,only homology codes or IEA,221050,221050,100,3.22.0
+07,chimp,CC,propagated,gene-term pairs,only IEA,221050,221050,100,3.22.0
+07,chimp,CC,propagated,gene-term pairs,any experimental code,0,221050,0,3.22.0
+07,chimp,CC,propagated,gene-term pairs,any homology code,0,221050,0,3.22.0
+07,fly,CC,propagated,gene-term pairs,any homology code,96789,131940,73.36,3.22.0
+07,fly,CC,propagated,gene-term pairs,only homology codes or IEA,62613,131940,47.46,3.22.0
+07,fly,CC,propagated,gene-term pairs,any experimental code,61019,131940,46.25,3.22.0
+07,fly,CC,propagated,gene-term pairs,any IEA,26308,131940,19.94,3.22.0
+07,fly,CC,propagated,gene-term pairs,only IEA,3944,131940,2.99,3.22.0
+07,human,CC,propagated,gene-term pairs,any IEA,263950,386509,68.29,3.22.0
+07,human,CC,propagated,gene-term pairs,any experimental code,212465,386509,54.97,3.22.0
+07,human,CC,propagated,gene-term pairs,any homology code,176822,386509,45.75,3.22.0
+07,human,CC,propagated,gene-term pairs,only homology codes or IEA,122649,386509,31.73,3.22.0
+07,human,CC,propagated,gene-term pairs,only IEA,64015,386509,16.56,3.22.0
+07,macaque,CC,propagated,gene-term pairs,any IEA,206373,206373,100,3.22.0
+07,macaque,CC,propagated,gene-term pairs,only homology codes or IEA,206373,206373,100,3.22.0
+07,macaque,CC,propagated,gene-term pairs,only IEA,206373,206373,100,3.22.0
+07,macaque,CC,propagated,gene-term pairs,any experimental code,0,206373,0,3.22.0
+07,macaque,CC,propagated,gene-term pairs,any homology code,0,206373,0,3.22.0
+07,mouse,CC,propagated,gene-term pairs,any IEA,311386,398122,78.21,3.22.0
+07,mouse,CC,propagated,gene-term pairs,any homology code,283456,398122,71.2,3.22.0
+07,mouse,CC,propagated,gene-term pairs,only homology codes or IEA,257523,398122,64.68,3.22.0
+07,mouse,CC,propagated,gene-term pairs,any experimental code,123105,398122,30.92,3.22.0
+07,mouse,CC,propagated,gene-term pairs,only IEA,74058,398122,18.6,3.22.0
+07,rat,CC,propagated,gene-term pairs,only homology codes or IEA,311221,376112,82.75,3.22.0
+07,rat,CC,propagated,gene-term pairs,any IEA,282660,376112,75.15,3.22.0
+07,rat,CC,propagated,gene-term pairs,any homology code,252071,376112,67.02,3.22.0
+07,rat,CC,propagated,gene-term pairs,only IEA,99969,376112,26.58,3.22.0
+07,rat,CC,propagated,gene-term pairs,any experimental code,61716,376112,16.41,3.22.0
+07,worm,CC,propagated,gene-term pairs,only homology codes or IEA,91789,122390,75,3.22.0
+07,worm,CC,propagated,gene-term pairs,any IEA,76188,122390,62.25,3.22.0
+07,worm,CC,propagated,gene-term pairs,any homology code,76066,122390,62.15,3.22.0
+07,worm,CC,propagated,gene-term pairs,only IEA,30984,122390,25.32,3.22.0
+07,worm,CC,propagated,gene-term pairs,any experimental code,28364,122390,23.18,3.22.0
+07,zebrafish,CC,propagated,gene-term pairs,only homology codes or IEA,218722,226434,96.59,3.22.0
+07,zebrafish,CC,propagated,gene-term pairs,any IEA,163071,226434,72.02,3.22.0
+07,zebrafish,CC,propagated,gene-term pairs,any homology code,161214,226434,71.2,3.22.0
+07,zebrafish,CC,propagated,gene-term pairs,only IEA,62593,226434,27.64,3.22.0
+07,zebrafish,CC,propagated,gene-term pairs,any experimental code,7179,226434,3.17,3.22.0
+07,chimp,MF,propagated,gene-term pairs,any IEA,179716,179716,100,3.22.0
+07,chimp,MF,propagated,gene-term pairs,only homology codes or IEA,179716,179716,100,3.22.0
+07,chimp,MF,propagated,gene-term pairs,only IEA,179716,179716,100,3.22.0
+07,chimp,MF,propagated,gene-term pairs,any experimental code,0,179716,0,3.22.0
+07,chimp,MF,propagated,gene-term pairs,any homology code,0,179716,0,3.22.0
+07,fly,MF,propagated,gene-term pairs,only homology codes or IEA,74027,109550,67.57,3.22.0
+07,fly,MF,propagated,gene-term pairs,any homology code,72111,109550,65.82,3.22.0
+07,fly,MF,propagated,gene-term pairs,any IEA,61770,109550,56.39,3.22.0
+07,fly,MF,propagated,gene-term pairs,any experimental code,32028,109550,29.24,3.22.0
+07,fly,MF,propagated,gene-term pairs,only IEA,22252,109550,20.31,3.22.0
+07,human,MF,propagated,gene-term pairs,any IEA,181608,270904,67.04,3.22.0
+07,human,MF,propagated,gene-term pairs,any experimental code,145148,270904,53.58,3.22.0
+07,human,MF,propagated,gene-term pairs,any homology code,125019,270904,46.15,3.22.0
+07,human,MF,propagated,gene-term pairs,only homology codes or IEA,105345,270904,38.89,3.22.0
+07,human,MF,propagated,gene-term pairs,only IEA,59321,270904,21.9,3.22.0
+07,macaque,MF,propagated,gene-term pairs,any IEA,170240,170240,100,3.22.0
+07,macaque,MF,propagated,gene-term pairs,only homology codes or IEA,170240,170240,100,3.22.0
+07,macaque,MF,propagated,gene-term pairs,only IEA,170240,170240,100,3.22.0
+07,macaque,MF,propagated,gene-term pairs,any experimental code,0,170240,0,3.22.0
+07,macaque,MF,propagated,gene-term pairs,any homology code,0,170240,0,3.22.0
+07,mouse,MF,propagated,gene-term pairs,any IEA,210732,276448,76.23,3.22.0
+07,mouse,MF,propagated,gene-term pairs,only homology codes or IEA,196354,276448,71.03,3.22.0
+07,mouse,MF,propagated,gene-term pairs,any homology code,195614,276448,70.76,3.22.0
+07,mouse,MF,propagated,gene-term pairs,any experimental code,76305,276448,27.6,3.22.0
+07,mouse,MF,propagated,gene-term pairs,only IEA,60923,276448,22.04,3.22.0
+07,rat,MF,propagated,gene-term pairs,only homology codes or IEA,215543,264730,81.42,3.22.0
+07,rat,MF,propagated,gene-term pairs,any IEA,190088,264730,71.8,3.22.0
+07,rat,MF,propagated,gene-term pairs,any homology code,186985,264730,70.63,3.22.0
+07,rat,MF,propagated,gene-term pairs,only IEA,63822,264730,24.11,3.22.0
+07,rat,MF,propagated,gene-term pairs,any experimental code,45096,264730,17.03,3.22.0
+07,worm,MF,propagated,gene-term pairs,only homology codes or IEA,98983,114775,86.24,3.22.0
+07,worm,MF,propagated,gene-term pairs,any IEA,88348,114775,76.97,3.22.0
+07,worm,MF,propagated,gene-term pairs,any homology code,60273,114775,52.51,3.22.0
+07,worm,MF,propagated,gene-term pairs,only IEA,47572,114775,41.45,3.22.0
+07,worm,MF,propagated,gene-term pairs,any experimental code,15306,114775,13.34,3.22.0
+07,zebrafish,MF,propagated,gene-term pairs,only homology codes or IEA,201040,213020,94.38,3.22.0
+07,zebrafish,MF,propagated,gene-term pairs,any IEA,162161,213020,76.12,3.22.0
+07,zebrafish,MF,propagated,gene-term pairs,any homology code,129190,213020,60.65,3.22.0
+07,zebrafish,MF,propagated,gene-term pairs,only IEA,80172,213020,37.64,3.22.0
+07,zebrafish,MF,propagated,gene-term pairs,any experimental code,11711,213020,5.5,3.22.0

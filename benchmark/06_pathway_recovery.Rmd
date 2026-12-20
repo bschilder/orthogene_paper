@@ -1,0 +1,340 @@
+---
+title: "06: Cross-species Reactome pathway recovery"
+output: rmarkdown::html_vignette
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=TRUE, warning=FALSE)
+```
+
+Pathway-level recovery: convert the genes of a pathway to the other species and
+check whether the matching pathway is the best match (highest Jaccard) among all
+Reactome pathways of that species. Both directions are tested on the same
+pathways: all Reactome pathways with the same name in human (C2) and mouse (M2)
+MSigDB.
+
+**Caveat.** Reactome's mouse pathways are inferred electronically from the human
+pathways by homology (see `04_msigdb_native.Rmd`, chunk `independence`), so this
+tests whether a backend reproduces those homology calls closely enough to tell
+pathways apart. It is not independent validation. The chunk `sensitivity` shows
+that changing the case of the gene symbols, with no homology database, does about
+as well. It also repeats the test with the updated homologene table and with
+babelgene pairs supported by at least 3 databases (see 04 for both settings).
+Results: `data/bench_sensitivity.csv`.
+
+**Definitions.** `rank` = 1 + number of target pathways with a strictly higher
+Jaccard than the correct one. `n_tied` = number of other pathways with the same
+Jaccard. If nothing is converted, or the converted genes do not overlap the
+correct pathway, `rank` is set to the number of target pathways (a failure that
+stays in the denominator).
+
+All code is run with `benchmark` as the working directory.
+
+```{r run, eval=FALSE}
+source("load_orthogene.R")
+library(msigdbr)
+library(data.table)
+library(Matrix)
+
+methods_list <- c("gprofiler", "homologene", "babelgene")
+strategies_list <- c("drop_both_species", "keep_both_species")
+
+#### Gene sets ####
+get_reactome <- function(...) {
+    x <- as.data.table(msigdbr::msigdbr(..., subcollection = "CP:REACTOME"))
+    message(x$db_version[1], ": ", uniqueN(x$gs_name), " Reactome sets")
+    lapply(split(x$gene_symbol, sub("^REACTOME_", "", x$gs_name)), unique)
+}
+sets <- list(
+    mouse = get_reactome(species = "Mus musculus", db_species = "MM",
+                         collection = "M2"),
+    human = get_reactome(species = "Homo sapiens", collection = "C2"))
+shared <- intersect(names(sets$mouse), names(sets$human))
+message(length(shared), " shared pathways")
+
+#### Map the union of genes once per backend and direction ####
+## Pairs whose homolog has no name (NA, "", "N/A") are not mappings.
+## `min_support` filters babelgene pairs; `...` is passed on to the backend.
+map_union <- function(genes, from, to, method, min_support = 1, ...,
+                      tries = 5) {
+    for (i in seq_len(tries)) {
+        m <- try(orthogene::map_orthologs(
+            genes = genes, input_species = from, output_species = to,
+            method = method, mthreshold = Inf, verbose = FALSE, ...))
+        if (!inherits(m, "try-error")) break
+        if (i == tries) stop("Mapping failed for ", method)
+        Sys.sleep(5 * 2^i)
+    }
+    m <- as.data.table(m)
+    if (method == "babelgene") m <- m[support_n >= min_support]
+    m <- m[, .(input_gene, ortholog_gene)]
+    unique(m[!orthogene:::find_all_nas(input_gene) &
+                 !orthogene:::find_all_nas(ortholog_gene)])
+}
+directions <- list(mouse_to_human = c("mouse", "human"),
+                   human_to_mouse = c("human", "mouse"))
+message("g:Profiler ",
+        gprofiler2::get_version_info("hsapiens")$gprofiler_version,
+        " queried ", Sys.Date())
+maps <- lapply(directions, function(d) {
+    genes <- unique(unlist(sets[[d[1]]][shared]))
+    sapply(methods_list, function(m) map_union(genes, d[1], d[2], m),
+           simplify = FALSE)
+})
+
+#### Non-1:1 strategy, as in orthogene:::drop_non121() ####
+apply_strategy <- function(m, strategy) {
+    if (strategy == "keep_both_species") return(m)
+    dup_in <- m$input_gene[duplicated(m$input_gene)]
+    dup_out <- m$ortholog_gene[duplicated(m$ortholog_gene)]
+    m[!input_gene %in% dup_in & !ortholog_gene %in% dup_out]
+}
+
+#### Rank all target pathways ####
+incidence <- function(s) {
+    g <- unique(unlist(s))
+    sparseMatrix(i = match(unlist(s), g), j = rep(seq_along(s), lengths(s)),
+                 x = 1, dims = c(length(g), length(s)),
+                 dimnames = list(g, names(s)))
+}
+inc <- lapply(sets, incidence)
+rank_one <- function(conv, pathway, X) {
+    i <- match(conv, rownames(X))
+    ov <- colSums(X[i[!is.na(i)], , drop = FALSE])
+    j <- ov / (length(conv) + colSums(X) - ov)
+    s <- j[[pathway]]
+    list(rank = if (s == 0) ncol(X) else sum(j > s + 1e-12) + 1L,
+         score = s, n_tied = if (s == 0) NA_integer_ else
+             sum(abs(j - s) <= 1e-12) - 1L,
+         n_converted = length(conv), n_pathways = ncol(X))
+}
+recover <- function(map, direction, strategies = strategies_list) {
+    d <- directions[[direction]]
+    setkey(map, input_gene)
+    rbindlist(lapply(shared, function(p) {
+        m <- map[.(sets[[d[1]]][[p]]), nomatch = NULL]
+        rbindlist(lapply(strategies, function(st) {
+            conv <- unique(apply_strategy(m, st)$ortholog_gene)
+            c(list(pathway = p, direction = direction, strategy = st,
+                   n_source = length(sets[[d[1]]][[p]]),
+                   n_target = length(sets[[d[2]]][[p]])),
+              rank_one(conv, p, inc[[d[2]]]))
+        }))
+    }))
+}
+results <- rbindlist(lapply(names(directions), function(d) {
+    rbindlist(lapply(methods_list, function(m) {
+        recover(maps[[d]][[m]], d)[, method := m]
+    }))
+}))
+## Flag the 200 pathways sampled for the first version of this benchmark, which
+## reported 196 of them for mouse -> human and 51 for human -> mouse because
+## pathways with a failed conversion were skipped.
+set.seed(42)
+results[, in_v1_sample := pathway %in% sample(shared, 200)]
+setcolorder(results, c("pathway", "direction", "method", "strategy", "rank",
+                       "score", "n_converted", "n_pathways"))
+fwrite(results, "data/bench_pathway_recovery.csv.gz")
+```
+
+```{r check, eval=FALSE}
+## One union mapping + per-set strategy must equal convert_orthologs() per set
+set.seed(1)
+check <- rbindlist(lapply(names(directions), function(d) {
+    sp <- directions[[d]]
+    rbindlist(lapply(sample(shared, 10), function(p) {
+        CJ(method = methods_list, strategy = strategies_list)[, {
+            if (method == "gprofiler") Sys.sleep(0.5)
+            x <- orthogene::convert_orthologs(
+                gene_df = sets[[sp[1]]][[p]], input_species = sp[1],
+                output_species = sp[2], method = method,
+                non121_strategy = strategy, gene_output = "dict",
+                verbose = FALSE)
+            m <- maps[[d]][[method]][input_gene %in% sets[[sp[1]]][[p]]]
+            list(direction = d,
+                 same = setequal(unname(unlist(x)),
+                                 apply_strategy(m, strategy)$ortholog_gene))
+        }, by = .(method, strategy)]
+    }))
+}))
+print(check[, .(n = .N, identical = sum(same)),
+            by = .(direction, method, strategy)])
+stopifnot(all(check$same))
+```
+
+```{r sensitivity, eval=FALSE}
+## Needs the objects from chunk `run`.
+#### Negative control: change the symbol case, no homology database ####
+change_case <- list(
+    mouse_to_human = toupper,
+    human_to_mouse = function(x) paste0(substr(x, 1, 1),
+                                        tolower(substring(x, 2))))
+variant <- function(x, backend, setting) {
+    x[, `:=`(backend = backend, setting = setting)][]
+}
+sens <- rbindlist(lapply(names(directions), function(d) {
+    sp <- directions[[d]]
+    g <- unique(unlist(sets[[sp[1]]][shared]))
+    rbind(
+        variant(recover(maps[[d]]$gprofiler, d), "gprofiler", "default"),
+        variant(recover(maps[[d]]$homologene, d), "homologene",
+                "homologeneData (default)"),
+        variant(recover(map_union(g, sp[1], sp[2], "homologene",
+                                  db = homologene::homologeneData2), d),
+                "homologene", "homologeneData2 (updated)"),
+        variant(recover(maps[[d]]$babelgene, d), "babelgene",
+                "min_support = 1 (orthogene default)"),
+        variant(recover(map_union(g, sp[1], sp[2], "babelgene",
+                                  min_support = 3), d),
+                "babelgene", "min_support = 3 (babelgene default)"),
+        variant(recover(data.table(input_gene = g,
+                                   ortholog_gene = change_case[[d]](g)), d),
+                "none", "letter case changed only"))
+}))
+by_variant <- c("direction", "strategy", "backend", "setting")
+sens_mean <- sens[, .(n = .N, top1 = 100 * mean(rank == 1),
+                      top5 = 100 * mean(rank <= 5), score = mean(score)),
+                  by = by_variant]
+print(sens_mean, digits = 4)
+
+#### Save: replace these rows, keep those of the other benchmarks ####
+save_sensitivity <- function(x, file = "data/bench_sensitivity.csv") {
+    x <- x[, .(analysis, benchmark, backend, setting, value = round(value, 4),
+               n = as.integer(n))]
+    key <- c("analysis", "benchmark", "backend", "setting")
+    stopifnot(!anyDuplicated(x, by = key), !anyNA(x))
+    if (file.exists(file)) x <- rbind(fread(file)[!x, on = key], x)
+    fwrite(x[order(analysis, benchmark, backend, setting)], file)
+}
+save_sensitivity(sens_mean[, .(
+    analysis = c(gprofiler = "reference", homologene = "homologene_table",
+                 babelgene = "babelgene_min_support",
+                 none = "letter_case_control")[backend],
+    benchmark = paste0("06 Reactome ", gsub("_", " ", direction),
+                       ": top-1 recovery (%), ",
+                       sub("_species", "", strategy)),
+    backend, setting, value = top1, n)])
+
+#### How distinguishable are the pathways at all? ####
+## Rank of each shared pathway when its own target gene set is the query, and
+## Jaccard to the most similar other pathway.
+for (sp in names(sets)) {
+    X <- inc[[sp]]
+    ov <- crossprod(X)
+    n <- colSums(X)
+    J <- as.matrix(ov) / (outer(n, n, "+") - as.matrix(ov))
+    diag(J) <- 0
+    nearest <- apply(J[shared, ], 1, max)
+    message(sp, ": ", ncol(X), " pathways; ", sum(nearest == 1),
+            " of ", length(shared), " shared pathways have an identical twin; ",
+            sum(nearest >= 0.8), " have a neighbour with Jaccard >= 0.8")
+}
+```
+
+```{r stats, eval=FALSE}
+library(data.table)
+results <- fread("data/bench_pathway_recovery.csv.gz")
+methods_list <- c("gprofiler", "homologene", "babelgene")
+## Wilson 95% CI
+wilson <- function(k, n) stats::prop.test(k, n, correct = FALSE)$conf.int * 100
+summarise <- function(x, by) x[, {
+    k <- sum(rank == 1)
+    ci <- wilson(k, .N)
+    .(n = .N, n_top1 = k, top1 = 100 * k / .N, lo = ci[1], hi = ci[2],
+      top1_unique = 100 * mean(rank == 1 & n_tied == 0, na.rm = TRUE),
+      top5 = 100 * mean(rank <= 5), top30 = 100 * mean(rank <= 30),
+      n_zero = sum(score == 0), score = mean(score), max_rank = max(rank))
+}, by = by]
+options(width = 200)
+by_all <- c("direction", "strategy", "method")
+print(summarise(results, by_all), digits = 4)
+message("Pooled over both directions")
+print(summarise(results, c("strategy", "method")), digits = 4)
+message("Pathways sampled in the first version")
+print(summarise(results[in_v1_sample == TRUE], by_all), digits = 4)
+
+## Paired comparison of top-1 recovery (exact McNemar test)
+mcnemar_exact <- function(a, b) {
+    n10 <- sum(a & !b)
+    n01 <- sum(!a & b)
+    list(n = length(a), only_first = n10, only_second = n01,
+         diff_pct = 100 * (mean(a) - mean(b)),
+         p = if (n10 + n01 > 0) stats::binom.test(n10, n10 + n01)$p.value
+             else 1)
+}
+w <- dcast(results, pathway + direction + strategy ~ method,
+           value.var = "rank")
+pairs <- combn(methods_list, 2, simplify = FALSE)
+tests <- rbindlist(lapply(pairs, function(pair) {
+    w[, mcnemar_exact(get(pair[1]) == 1, get(pair[2]) == 1),
+      by = .(direction, strategy)][, contrast := paste(pair, collapse = " - ")]
+}))
+tests[, p_holm := stats::p.adjust(p, "holm")]
+setcolorder(tests, "contrast")
+print(tests[order(direction, strategy)], digits = 3)
+```
+
+```{r plot, eval=FALSE}
+library(data.table)
+library(ggplot2)
+library(patchwork)
+
+results <- fread("data/bench_pathway_recovery.csv.gz")
+method_levels <- c("gprofiler", "homologene", "babelgene")
+method_fill <- c(babelgene = "#87CEEB", gprofiler = "#F5A623",
+                 homologene = "#4A3B8F")
+strat <- c(drop_both_species = "drop_both", keep_both_species = "keep_both")
+short <- c(drop_both_species = "dbs", keep_both_species = "kbs")
+dir_lab <- c(mouse_to_human = "Mouse -> Human",
+             human_to_mouse = "Human -> Mouse")
+results[, `:=`(
+    method = factor(method, method_levels),
+    x = factor(paste0(method, " (", short[strategy], ")"),
+               as.vector(outer(short, method_levels,
+                               function(s, m) paste0(m, " (", s, ")")))),
+    strategy = factor(strat[strategy], strat),
+    dir_lab = factor(dir_lab[direction], dir_lab))]
+n_path <- uniqueN(results$pathway)
+top_k <- results[, .(K = 1:30,
+                     pct = vapply(1:30, function(k) 100 * mean(rank <= k), 0)),
+                 by = .(direction, method, strategy)]
+y_min <- floor(min(top_k$pct) / 5) * 5
+
+base_theme <- theme_minimal(base_size = 12) +
+    theme(panel.grid.minor = element_blank(),
+          plot.tag = element_text(face = "bold"),
+          legend.position = "bottom")
+lines <- scale_linetype_manual(values = c(drop_both = "solid",
+                                          keep_both = "22"), name = "Strategy")
+plot_topk <- function(d) {
+    ggplot(top_k[direction == d],
+           aes(K, pct, colour = method, linetype = strategy)) +
+        geom_line(linewidth = 0.8) +
+        scale_colour_manual(values = method_fill, name = "Method") + lines +
+        scale_x_continuous(breaks = c(1, 5, 10, 20, 30)) +
+        coord_cartesian(ylim = c(y_min, 100)) +
+        labs(title = paste0(dir_lab[[d]], " (n = ",
+                            format(n_path, big.mark = ","), " pathways)"),
+             x = "Top K pathways", y = "% correct pathway in top K") +
+        base_theme + theme(legend.position = "none")
+}
+pc <- ggplot(results, aes(x, rank, fill = method, linetype = strategy)) +
+    geom_boxplot(alpha = 0.85, outlier.shape = NA, linewidth = 0.4) +
+    geom_point(data = results[rank > 1], aes(colour = method), size = 0.5,
+               alpha = 0.5, show.legend = FALSE,
+               position = position_jitter(width = 0.25, height = 0.02,
+                                          seed = 1)) +
+    facet_wrap(~dir_lab) +
+    scale_y_log10() +
+    scale_fill_manual(values = method_fill, name = "Method") +
+    scale_colour_manual(values = method_fill, guide = "none") + lines +
+    labs(title = "Pathway recovery rank", x = NULL,
+         y = "Rank of correct pathway (log scale)") +
+    base_theme +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+ggsave("../figures/fig_pathway_recovery.pdf",
+       (plot_topk("mouse_to_human") | plot_topk("human_to_mouse")) / pc +
+           plot_annotation(tag_levels = "a"),
+       width = 12, height = 10)
+```

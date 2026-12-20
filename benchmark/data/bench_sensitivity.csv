@@ -1,0 +1,106 @@
+analysis,benchmark,backend,setting,value,n
+babelgene_min_support,"04 GO:BP experimental (org.db): mean F1, drop_both",babelgene,min_support = 1 (orthogene default),0.1822,4490
+babelgene_min_support,"04 GO:BP experimental (org.db): mean F1, drop_both",babelgene,min_support = 3 (babelgene default),0.1936,4490
+babelgene_min_support,"04 GO:BP experimental (org.db): mean F1, keep_both",babelgene,min_support = 1 (orthogene default),0.1832,4490
+babelgene_min_support,"04 GO:BP experimental (org.db): mean F1, keep_both",babelgene,min_support = 3 (babelgene default),0.1902,4490
+babelgene_min_support,"04 GO:BP experimental (org.db): paired F1 difference, drop_both",gprofiler minus babelgene,min_support = 1 (orthogene default),0.0097,4490
+babelgene_min_support,"04 GO:BP experimental (org.db): paired F1 difference, drop_both",gprofiler minus babelgene,min_support = 3 (babelgene default),-0.0017,4490
+babelgene_min_support,"04 GO:BP: mean F1, drop_both",babelgene,min_support = 1 (orthogene default),0.7951,7138
+babelgene_min_support,"04 GO:BP: mean F1, drop_both",babelgene,min_support = 3 (babelgene default),0.8485,7138
+babelgene_min_support,"04 GO:BP: mean F1, keep_both",babelgene,min_support = 1 (orthogene default),0.8142,7138
+babelgene_min_support,"04 GO:BP: mean F1, keep_both",babelgene,min_support = 3 (babelgene default),0.854,7138
+babelgene_min_support,"04 GO:BP: paired F1 difference, drop_both",gprofiler minus babelgene,min_support = 1 (orthogene default),0.0511,7138
+babelgene_min_support,"04 GO:BP: paired F1 difference, drop_both",gprofiler minus babelgene,min_support = 3 (babelgene default),-0.0022,7138
+babelgene_min_support,"04 Reactome: mean F1, drop_both",babelgene,min_support = 1 (orthogene default),0.7914,1291
+babelgene_min_support,"04 Reactome: mean F1, drop_both",babelgene,min_support = 3 (babelgene default),0.8504,1291
+babelgene_min_support,"04 Reactome: mean F1, keep_both",babelgene,min_support = 1 (orthogene default),0.8528,1291
+babelgene_min_support,"04 Reactome: mean F1, keep_both",babelgene,min_support = 3 (babelgene default),0.8713,1291
+babelgene_min_support,"04 Reactome: paired F1 difference, drop_both",gprofiler minus babelgene,min_support = 1 (orthogene default),0.0613,1291
+babelgene_min_support,"04 Reactome: paired F1 difference, drop_both",gprofiler minus babelgene,min_support = 3 (babelgene default),0.0023,1291
+babelgene_min_support,"06 Reactome human to mouse: top-1 recovery (%), drop_both",babelgene,min_support = 1 (orthogene default),94.5004,1291
+babelgene_min_support,"06 Reactome human to mouse: top-1 recovery (%), drop_both",babelgene,min_support = 3 (babelgene default),95.8172,1291
+babelgene_min_support,"06 Reactome human to mouse: top-1 recovery (%), keep_both",babelgene,min_support = 1 (orthogene default),96.5143,1291
+babelgene_min_support,"06 Reactome human to mouse: top-1 recovery (%), keep_both",babelgene,min_support = 3 (babelgene default),96.4369,1291
+babelgene_min_support,"06 Reactome mouse to human: top-1 recovery (%), drop_both",babelgene,min_support = 1 (orthogene default),89.4655,1291
+babelgene_min_support,"06 Reactome mouse to human: top-1 recovery (%), drop_both",babelgene,min_support = 3 (babelgene default),91.4795,1291
+babelgene_min_support,"06 Reactome mouse to human: top-1 recovery (%), keep_both",babelgene,min_support = 1 (orthogene default),93.1061,1291
+babelgene_min_support,"06 Reactome mouse to human: top-1 recovery (%), keep_both",babelgene,min_support = 3 (babelgene default),93.1061,1291
+entrez_numeric_namespace,12 within human: GO:BP top-1 recovery (%),g:Convert,"ENTREZID, numeric_ns = ENTREZGENE_ACC",100,200
+entrez_numeric_namespace,12 within human: median Jaccard,g:Convert,"ENTREZID, numeric_ns = ENTREZGENE_ACC",1,200
+experimental_evidence,"04 GO:BP (org.db): mean F1, drop_both",babelgene,all evidence,0.7965,4490
+experimental_evidence,"04 GO:BP (org.db): mean F1, drop_both",babelgene,experimental evidence,0.1822,4490
+experimental_evidence,"04 GO:BP (org.db): mean F1, drop_both",gprofiler,all evidence,0.8448,4490
+experimental_evidence,"04 GO:BP (org.db): mean F1, drop_both",gprofiler,experimental evidence,0.1919,4490
+experimental_evidence,"04 GO:BP (org.db): mean F1, drop_both",homologene,all evidence,0.8282,4490
+experimental_evidence,"04 GO:BP (org.db): mean F1, drop_both",homologene,experimental evidence,0.1894,4490
+experimental_evidence,"04 GO:BP (org.db): mean F1, keep_both",babelgene,all evidence,0.8125,4490
+experimental_evidence,"04 GO:BP (org.db): mean F1, keep_both",babelgene,experimental evidence,0.1832,4490
+experimental_evidence,"04 GO:BP (org.db): mean F1, keep_both",gprofiler,all evidence,0.8504,4490
+experimental_evidence,"04 GO:BP (org.db): mean F1, keep_both",gprofiler,experimental evidence,0.1893,4490
+experimental_evidence,"04 GO:BP (org.db): mean F1, keep_both",homologene,all evidence,0.8255,4490
+experimental_evidence,"04 GO:BP (org.db): mean F1, keep_both",homologene,experimental evidence,0.1883,4490
+homologene_table,"04 GO:BP experimental (org.db): mean F1, drop_both",homologene,homologeneData (default),0.1894,4490
+homologene_table,"04 GO:BP experimental (org.db): mean F1, drop_both",homologene,homologeneData2 (updated),0.1931,4490
+homologene_table,"04 GO:BP experimental (org.db): mean F1, keep_both",homologene,homologeneData (default),0.1883,4490
+homologene_table,"04 GO:BP experimental (org.db): mean F1, keep_both",homologene,homologeneData2 (updated),0.192,4490
+homologene_table,"04 GO:BP experimental (org.db): paired F1 difference, drop_both",gprofiler minus homologene,homologeneData (default),0.0025,4490
+homologene_table,"04 GO:BP experimental (org.db): paired F1 difference, drop_both",gprofiler minus homologene,homologeneData2 (updated),-0.0012,4490
+homologene_table,"04 GO:BP: mean F1, drop_both",homologene,homologeneData (default),0.8288,7138
+homologene_table,"04 GO:BP: mean F1, drop_both",homologene,homologeneData2 (updated),0.8442,7138
+homologene_table,"04 GO:BP: mean F1, keep_both",homologene,homologeneData (default),0.8272,7138
+homologene_table,"04 GO:BP: mean F1, keep_both",homologene,homologeneData2 (updated),0.8433,7138
+homologene_table,"04 GO:BP: paired F1 difference, drop_both",gprofiler minus homologene,homologeneData (default),0.0175,7138
+homologene_table,"04 GO:BP: paired F1 difference, drop_both",gprofiler minus homologene,homologeneData2 (updated),0.0021,7138
+homologene_table,"04 Reactome: mean F1, drop_both",homologene,homologeneData (default),0.836,1291
+homologene_table,"04 Reactome: mean F1, drop_both",homologene,homologeneData2 (updated),0.8426,1291
+homologene_table,"04 Reactome: mean F1, keep_both",homologene,homologeneData (default),0.8384,1291
+homologene_table,"04 Reactome: mean F1, keep_both",homologene,homologeneData2 (updated),0.8455,1291
+homologene_table,"04 Reactome: paired F1 difference, drop_both",gprofiler minus homologene,homologeneData (default),0.0167,1291
+homologene_table,"04 Reactome: paired F1 difference, drop_both",gprofiler minus homologene,homologeneData2 (updated),0.0101,1291
+homologene_table,"05 round trip: genes retained (%), drop_both",homologene,homologeneData (default),82.9857,42
+homologene_table,"05 round trip: genes retained (%), drop_both",homologene,homologeneData2 (updated),85.6762,42
+homologene_table,"06 Reactome human to mouse: top-1 recovery (%), drop_both",homologene,homologeneData (default),95.1975,1291
+homologene_table,"06 Reactome human to mouse: top-1 recovery (%), drop_both",homologene,homologeneData2 (updated),95.4299,1291
+homologene_table,"06 Reactome human to mouse: top-1 recovery (%), keep_both",homologene,homologeneData (default),95.0426,1291
+homologene_table,"06 Reactome human to mouse: top-1 recovery (%), keep_both",homologene,homologeneData2 (updated),95.3524,1291
+homologene_table,"06 Reactome mouse to human: top-1 recovery (%), drop_both",homologene,homologeneData (default),90.395,1291
+homologene_table,"06 Reactome mouse to human: top-1 recovery (%), drop_both",homologene,homologeneData2 (updated),90.7049,1291
+homologene_table,"06 Reactome mouse to human: top-1 recovery (%), keep_both",homologene,homologeneData (default),90.4725,1291
+homologene_table,"06 Reactome mouse to human: top-1 recovery (%), keep_both",homologene,homologeneData2 (updated),90.8598,1291
+letter_case_control,"04 GO:BP experimental (org.db): mean F1, drop_both",none,letter case changed only,0.1882,4490
+letter_case_control,"04 GO:BP experimental (org.db): mean F1, keep_both",none,letter case changed only,0.1882,4490
+letter_case_control,"04 GO:BP experimental (org.db): paired F1 difference, drop_both",gprofiler minus none,letter case changed only,0.0037,4490
+letter_case_control,"04 GO:BP: mean F1, drop_both",none,letter case changed only,0.8326,7138
+letter_case_control,"04 GO:BP: mean F1, keep_both",none,letter case changed only,0.8326,7138
+letter_case_control,"04 GO:BP: paired F1 difference, drop_both",gprofiler minus none,letter case changed only,0.0137,7138
+letter_case_control,"04 Reactome: mean F1, drop_both",none,letter case changed only,0.8427,1291
+letter_case_control,"04 Reactome: mean F1, keep_both",none,letter case changed only,0.8427,1291
+letter_case_control,"04 Reactome: paired F1 difference, drop_both",gprofiler minus none,letter case changed only,0.01,1291
+letter_case_control,"06 Reactome human to mouse: top-1 recovery (%), drop_both",none,letter case changed only,95.6623,1291
+letter_case_control,"06 Reactome human to mouse: top-1 recovery (%), keep_both",none,letter case changed only,95.6623,1291
+letter_case_control,"06 Reactome mouse to human: top-1 recovery (%), drop_both",none,letter case changed only,92.7963,1291
+letter_case_control,"06 Reactome mouse to human: top-1 recovery (%), keep_both",none,letter case changed only,92.7963,1291
+native_mouse_enrichment,03 microglia: Jaccard of significant terms,babelgene,babelgene (drop_both_species),0.672,2199
+native_mouse_enrichment,03 microglia: Jaccard of significant terms,babelgene,babelgene (keep_both_species),0.6318,2329
+native_mouse_enrichment,03 microglia: Jaccard of significant terms,consensus,consensus (dbs),0.6822,2247
+native_mouse_enrichment,03 microglia: Jaccard of significant terms,gprofiler,gprofiler (drop_both_species),0.6934,2238
+native_mouse_enrichment,03 microglia: Jaccard of significant terms,gprofiler,gprofiler (keep_both_species),0.6683,2264
+native_mouse_enrichment,03 microglia: Jaccard of significant terms,homologene,homologene (drop_both_species),0.687,2240
+native_mouse_enrichment,03 microglia: Jaccard of significant terms,homologene,homologene (keep_both_species),0.6869,2270
+native_mouse_enrichment,03 microglia: Spearman rho of -log10 p,babelgene,babelgene (drop_both_species),0.7831,2199
+native_mouse_enrichment,03 microglia: Spearman rho of -log10 p,babelgene,babelgene (keep_both_species),0.7342,2329
+native_mouse_enrichment,03 microglia: Spearman rho of -log10 p,consensus,consensus (dbs),0.8011,2247
+native_mouse_enrichment,03 microglia: Spearman rho of -log10 p,gprofiler,gprofiler (drop_both_species),0.8092,2238
+native_mouse_enrichment,03 microglia: Spearman rho of -log10 p,gprofiler,gprofiler (keep_both_species),0.779,2264
+native_mouse_enrichment,03 microglia: Spearman rho of -log10 p,homologene,homologene (drop_both_species),0.8058,2240
+native_mouse_enrichment,03 microglia: Spearman rho of -log10 p,homologene,homologene (keep_both_species),0.7977,2270
+reference,"04 GO:BP experimental (org.db): mean F1, drop_both",gprofiler,default,0.1919,4490
+reference,"04 GO:BP experimental (org.db): mean F1, keep_both",gprofiler,default,0.1893,4490
+reference,"04 GO:BP: mean F1, drop_both",gprofiler,default,0.8463,7138
+reference,"04 GO:BP: mean F1, keep_both",gprofiler,default,0.8514,7138
+reference,"04 Reactome: mean F1, drop_both",gprofiler,default,0.8527,1291
+reference,"04 Reactome: mean F1, keep_both",gprofiler,default,0.8679,1291
+reference,"06 Reactome human to mouse: top-1 recovery (%), drop_both",gprofiler,default,95.5848,1291
+reference,"06 Reactome human to mouse: top-1 recovery (%), keep_both",gprofiler,default,97.134,1291
+reference,"06 Reactome mouse to human: top-1 recovery (%), drop_both",gprofiler,default,92.0991,1291
+reference,"06 Reactome mouse to human: top-1 recovery (%), keep_both",gprofiler,default,92.7963,1291

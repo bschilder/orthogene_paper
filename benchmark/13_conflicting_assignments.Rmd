@@ -1,0 +1,388 @@
+---
+title: "13: Effect of conflicting homolog assignments on enrichment results"
+output: rmarkdown::html_vignette
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=TRUE, warning=FALSE)
+```
+
+Benchmarks 03 and 05 compare backends as they are used in practice. Their
+results differ for two reasons: backends map different genes (coverage), and
+they assign different homologs to the same gene (conflicts). This benchmark
+isolates the second reason.
+
+* **Genes**: the top 500 differentially expressed genes of 42 human disease
+  datasets (same lists as 05), converted to 5 species. The 500 mouse microglia
+  markers of 03, converted to human, are included as a case study.
+* **Conflict**: a gene that all three backends map, but not to exactly the same
+  set of homologs. Homologs are compared by Entrez gene ID, not by name.
+  Names are not comparable between backends: HomoloGene uses the names of 2014,
+  and g:Profiler gives many zebrafish genes the name of their human homolog
+  (both `pax6a` and `pax6b` are named PAX6).
+* **Scenarios**: `same genes` uses only genes mapped by all three backends, so
+  that every difference is due to conflicts. `own genes` uses all genes that
+  each backend maps (conflicts + coverage). Both are run with all homologs and
+  with 1:1 orthologs only (`drop_both_species`).
+* **Enrichment**: hypergeometric test against GO:BP terms with 10-500 annotated
+  genes in the target species (`org.*.eg.db`), FDR < 0.05. It is computed
+  locally, so all runs use the same annotations.
+* **Control**: removing the conflicting genes is compared with removing the same
+  number of randomly chosen genes (20 draws).
+
+This measures how much results change, not which backend is right.
+
+Run from `benchmark`. Chunks must be run in order.
+
+```{r functions, eval=FALSE}
+source("load_orthogene.R")
+library(data.table)
+library(Matrix)
+
+## gprofiler2 sets no timeout, so a stalled request would hang for ever
+assign("rcurl_opts",
+       c(as.list(gprofiler2:::gp_globals$rcurl_opts), timeout=120),
+       envir=gprofiler2:::gp_globals)
+with_retry <- function(f, tries=5) {
+    for (k in seq_len(tries)) {
+        res <- tryCatch(f(), error=function(e) e)
+        if (!inherits(res, "error")) return(res)
+        message("Attempt ", k, " failed: ", conditionMessage(res))
+        Sys.sleep(5 * 2^(k - 1))
+    }
+    stop("Request failed after ", tries, " attempts")
+}
+```
+
+```{r lists, eval=FALSE}
+## Needs `functions`
+n_top <- 500
+
+## Same selection as in 05_gsea_roundtrip.Rmd
+get_top_genes <- function(eset) {
+    expr <- Biobase::exprs(eset)
+    group <- as.character(eset$Group)
+    lfc <- rowMeans(expr[, group=="d", drop=FALSE]) -
+        rowMeans(expr[, group=="c", drop=FALSE])
+    probes <- names(sort(abs(lfc), decreasing=TRUE))[seq_len(2000)]
+    array_ns <- c(hgu133a="AFFY_HG_U133A",
+                  hgu133plus2="AFFY_HG_U133_PLUS_2")[[Biobase::annotation(eset)]]
+    conv <- with_retry(function() gprofiler2::gconvert(
+        probes, organism="hsapiens", target="HGNC", numeric_ns=array_ns,
+        mthreshold=Inf, filter_na=TRUE))
+    Sys.sleep(1)
+    conv <- as.data.table(conv)[order(match(input, probes))]
+    conv <- conv[!is.na(name) & name != "nan"]
+    genes <- unique(conv[!duplicated(input), name])
+    stopifnot(length(genes) >= n_top)
+    genes[seq_len(n_top)]
+}
+eset_list <- GSEABenchmarkeR::loadEData("geo2kegg", nr.datasets=42)
+disease_lists <- lapply(eset_list, get_top_genes)
+rm(eset_list); invisible(gc())
+
+## Same selection as in 03_enrichment_casestudy.Rmd
+data("exp_mouse")
+mat <- as.matrix(exp_mouse)
+mean_diff <- mat[, "microglia"] -
+    rowMeans(mat[, setdiff(colnames(mat), "microglia")])
+microglia <- names(sort(mean_diff, decreasing=TRUE))[seq_len(n_top)]
+rm(mat)
+
+gene_lists <- rbind(
+    rbindlist(lapply(names(disease_lists), function(d)
+        data.table(list=d, species="human", gene=disease_lists[[d]]))),
+    data.table(list="microglia", species="mouse", gene=microglia))
+stopifnot(gene_lists[, .N, by=list][, all(N == n_top)],
+          uniqueN(gene_lists$list) == 43)
+fwrite(gene_lists, "data/bench_conflict_gene_lists.csv.gz")
+```
+
+```{r run, eval=FALSE}
+## Needs `functions`
+gene_lists <- fread("data/bench_conflict_gene_lists.csv.gz", na.strings="")
+stopifnot(uniqueN(gene_lists$list) == 43)
+backends <- c("gprofiler", "homologene", "babelgene")
+targets <- data.table(
+    source=c(rep("human", 5), "mouse"),
+    target=c("mouse", "rat", "zebrafish", "fly", "worm", "human"),
+    db=c("org.Mm.eg", "org.Rn.eg", "org.Dr.eg", "org.Dm.eg", "org.Ce.eg",
+         "org.Hs.eg"))
+
+## Annotation tables are read with SQL, which needs far less memory than
+## AnnotationDbi::select()
+read_db <- function(db) {
+    pkg <- paste0(db, ".db")
+    con <- getExportedValue(pkg, paste0(db, "_dbconn"))()
+    q <- function(x) as.data.table(DBI::dbGetQuery(con, x))
+    alias <- q("SELECT DISTINCT a.alias_symbol alias, g.gene_id id
+                FROM alias a JOIN genes g USING (_id)")
+    ens <- q("SELECT DISTINCT e.ensembl_id ens, g.gene_id id
+              FROM ensembl e JOIN genes g USING (_id)")
+    ## An Ensembl gene with several Entrez genes gets the oldest one
+    ens <- ens[order(as.numeric(id))][!duplicated(ens)]
+    list(ens=ens, all_ids=q("SELECT gene_id id FROM genes")$id,
+         symbol=q("SELECT i.symbol, g.gene_id id
+                   FROM gene_info i JOIN genes g USING (_id)"),
+         alias=alias[, if (.N == 1) .SD, by=alias],
+         go=q("SELECT DISTINCT b.go_id term, g.gene_id id
+               FROM go_bp_all b JOIN genes g USING (_id)"),
+         version=as.character(packageVersion(pkg)))
+}
+## Current Entrez ID of a symbol; an old name is used if it points to one gene
+to_id <- function(x, db) {
+    sym <- db$symbol[!duplicated(symbol)]
+    id <- sym$id[match(x, sym$symbol)]
+    old <- db$alias$id[match(x, db$alias$alias)]
+    fcoalesce(id, old, paste0("name:", x))
+}
+## Current Entrez ID of each homolog, from the ID that the backend returns.
+## The name is only used if there is no current ID.
+homolog_id <- function(m, b, db, human_source) {
+    id <- if (b == "gprofiler") {
+        db$ens$id[match(m$ortholog_ensg, db$ens$ens)]
+    } else if (b == "homologene") {
+        as.character(m$ortholog_geneID)
+    } else if (human_source) {
+        as.character(m$entrez) # ID of the non-human gene
+    } else rep(NA_character_, nrow(m))
+    id[!id %in% db$all_ids] <- NA
+    fcoalesce(id, to_id(m$ortholog_gene, db))
+}
+## Hypergeometric test of one gene set against all terms
+enrich <- function(ids, M) {
+    q <- as.numeric(colnames(M) %in% ids)
+    x <- as.numeric(M %*% q)
+    K <- rowSums(M)
+    p <- phyper(x - 1, K, ncol(M) - K, sum(q), lower.tail=FALSE)
+    setNames(p, rownames(M))
+}
+is_sig <- function(p) p.adjust(p, "BH") < 0.05
+jaccard <- function(a, b) if (any(a | b)) sum(a & b) / sum(a | b) else NA_real_
+
+## Agreement between the enrichment results of the three backends
+compare_backends <- function(sets, M) {
+    p <- vapply(sets, enrich, numeric(nrow(M)), M=M)
+    sig <- apply(p, 2, is_sig)
+    n_sig <- rowSums(sig)
+    union <- n_sig > 0
+    rho <- if (sum(union) > 2) {
+        r <- suppressWarnings(cor(-log10(p[union, ]), method="spearman"))
+        mean(r[upper.tri(r)])
+    } else NA_real_
+    top <- unlist(lapply(seq_along(sets), function(j) {
+        i <- order(p[, j])[seq_len(10)]
+        n_sig[i[sig[i, j]]] == length(sets)
+    }))
+    data.table(n_terms_any=sum(union), n_terms_all=sum(n_sig == length(sets)),
+               n_terms_one=sum(n_sig == 1),
+               pct_terms_all=if (any(union)) 100 * mean(n_sig[union] == length(sets)) else NA_real_,
+               pct_terms_one=if (any(union)) 100 * mean(n_sig[union] == 1) else NA_real_,
+               rho=rho, n_top=length(top),
+               pct_top10_all=if (length(top)) 100 * mean(top) else NA_real_)
+}
+
+set.seed(2026)
+n_draws <- 20
+genes_out <- effects_out <- removal_out <- list()
+for (i in seq_len(nrow(targets))) {
+    from <- targets$source[i]; to <- targets$target[i]
+    db <- read_db(targets$db[i])
+    lists <- gene_lists[species == from]
+    all_genes_i <- unique(lists$gene)
+    ## One map per backend: input gene -> current Entrez ID of the homolog
+    maps <- rbindlist(lapply(backends, function(b) {
+        m <- with_retry(function() map_orthologs(
+            all_genes_i, input_species=from, output_species=to, method=b,
+            verbose=FALSE))
+        m <- as.data.table(orthogene:::drop_nonorth_genes(m, verbose=FALSE))
+        m <- m[input_gene %in% all_genes_i]
+        data.table(backend=b, gene=m$input_gene, name=m$ortholog_gene,
+                   homolog=homolog_id(m, b, db, from == "human"))
+    }))
+    names_raw <- unique(maps[, .(backend, gene, name)])
+    maps <- unique(maps, by=c("backend", "gene", "homolog"))
+    stopifnot(setequal(unique(maps$backend), backends))
+
+    #### Classify genes ####
+    sets <- dcast(maps, gene ~ backend, value.var="homolog",
+                  fun.aggregate=function(x) list(sort(unique(x))))
+    n_b <- maps[, .(n=uniqueN(backend)), by=gene]
+    sets <- sets[gene %in% n_b[n == 3, gene]]
+    sets[, class := mapply(function(a, b, c) {
+        s <- list(a, b, c)
+        if (identical(a, b) && identical(b, c)) return("identical")
+        pairs <- list(s[1:2], s[2:3], s[c(1, 3)])
+        shared <- vapply(pairs, function(x) length(intersect(x[[1]], x[[2]])), 1L)
+        if (any(shared == 0)) return("disjoint")
+        smaller <- vapply(pairs, function(x) min(lengths(x)), 1L)
+        if (all(shared == smaller)) "nested" else "partial"
+    }, gprofiler, homologene, babelgene)]
+    sets[, all_one := lengths(gprofiler) == 1 & lengths(homologene) == 1 &
+             lengths(babelgene) == 1]
+    ## The same, comparing names instead of IDs
+    raw <- names_raw[gene %in% sets$gene, .(s=paste(sort(unique(name)), collapse=";")),
+                by=.(gene, backend)][, .(same=uniqueN(s) == 1), by=gene]
+    genes_out[[i]] <- data.table(
+        source=from, target=to, n_input=length(all_genes_i),
+        n_mapped_any=nrow(n_b), n_mapped_all=nrow(sets),
+        n_identical=sets[class == "identical", .N],
+        n_nested=sets[class == "nested", .N],
+        n_partial=sets[class == "partial", .N],
+        n_disjoint=sets[class == "disjoint", .N],
+        n_conflict_by_name=raw[same == FALSE, .N],
+        n_single_homolog_in_all=sets[all_one == TRUE, .N],
+        n_single_homolog_differs=sets[all_one == TRUE & class != "identical", .N],
+        pct_homologs_without_id=100 * mean(startsWith(maps$homolog, "name:")),
+        orgdb_version=db$version)
+    conflict <- sets[class != "identical", gene]
+
+    #### GO:BP terms with 10-500 annotated genes ####
+    go <- db$go[, id := as.character(id)]
+    u_terms <- unique(go$term); u_ids <- unique(go$id)
+    M <- sparseMatrix(match(go$term, u_terms), match(go$id, u_ids), x=1,
+                      dims=c(length(u_terms), length(u_ids)),
+                      dimnames=list(u_terms, u_ids))
+    K <- rowSums(M)
+    M <- M[K >= 10 & K <= 500, ]
+    stopifnot(max(M) == 1)
+    rm(go, db); invisible(gc())
+
+    one2one <- function(d) {
+        d[!(gene %in% d[, .N, by=gene][N > 1, gene]) &
+              !(homolog %in% d[, .N, by=homolog][N > 1, homolog])]
+    }
+    for (l in unique(lists$list)) {
+        g <- lists[list == l, gene]
+        shared <- intersect(g, sets$gene)
+        for (scope in c("same genes", "own genes")) {
+            d <- maps[gene %in% if (scope == "same genes") shared else g]
+            for (strategy in c("all homologs", "1:1 only")) {
+                s <- lapply(setNames(backends, backends), function(b) {
+                    x <- d[backend == b]
+                    unique((if (strategy == "1:1 only") one2one(x) else x)$homolog)
+                })
+                effects_out[[length(effects_out) + 1]] <- cbind(
+                    data.table(list=l, source=from, target=to, scope=scope,
+                               strategy=strategy, n_genes=uniqueN(d$gene),
+                               n_conflict=length(intersect(shared, conflict)),
+                               n_shared=length(shared)),
+                    compare_backends(s, M))
+            }
+        }
+        #### Remove conflicting genes, or as many random genes ####
+        bad <- intersect(shared, conflict)
+        if (length(bad) == 0) next
+        for (b in backends) {
+            x <- maps[backend == b & gene %in% shared]
+            full <- is_sig(enrich(x$homolog, M))
+            kept <- is_sig(enrich(x[!gene %in% bad, homolog], M))
+            rnd <- vapply(seq_len(n_draws), function(k) {
+                out <- sample(shared, length(bad))
+                jaccard(full, is_sig(enrich(x[!gene %in% out, homolog], M)))
+            }, numeric(1))
+            removal_out[[length(removal_out) + 1]] <- data.table(
+                list=l, source=from, target=to, backend=b, n_shared=length(shared),
+                n_removed=length(bad), n_sig_full=sum(full), n_sig_kept=sum(kept),
+                jaccard_conflicts=jaccard(full, kept),
+                jaccard_random=if (all(is.na(rnd))) NA_real_ else mean(rnd, na.rm=TRUE))
+        }
+    }
+    message(from, " -> ", to, " done")
+}
+conflict_genes <- rbindlist(genes_out)
+stopifnot(conflict_genes[, n_identical + n_nested + n_partial + n_disjoint == n_mapped_all])
+gp <- gprofiler2::get_version_info("hsapiens")$gprofiler_version
+conflict_genes[, `:=`(gprofiler_version=gp, run_date=as.character(Sys.Date()))]
+fwrite(conflict_genes, "data/bench_conflict_genes.csv")
+fwrite(rbindlist(effects_out), "data/bench_conflict_effects.csv.gz")
+fwrite(rbindlist(removal_out), "data/bench_conflict_removal.csv.gz")
+```
+
+```{r stats, eval=FALSE}
+library(data.table)
+cg <- fread("data/bench_conflict_genes.csv")
+ef <- fread("data/bench_conflict_effects.csv.gz")
+rem <- fread("data/bench_conflict_removal.csv.gz")
+
+print(cg[, .(source, target, n_mapped_all,
+             pct_conflict=round(100 * (1 - n_identical / n_mapped_all), 1),
+             pct_by_name=round(100 * n_conflict_by_name / n_mapped_all, 1),
+             pct_disjoint=round(100 * n_disjoint / n_mapped_all, 1),
+             single_differs=paste0(n_single_homolog_differs, "/", n_single_homolog_in_all),
+             pct_homologs_without_id=round(pct_homologs_without_id, 1))])
+conflict_summary <- ef[, .(
+    n_lists=.N, n_with_terms=sum(n_terms_any > 0),
+    n_shared=mean(n_shared), pct_conflict=mean(100 * n_conflict / n_shared),
+    n_terms_any=mean(n_terms_any),
+    pct_terms_all=mean(pct_terms_all, na.rm=TRUE),
+    pct_terms_one=mean(pct_terms_one, na.rm=TRUE),
+    rho=mean(rho, na.rm=TRUE),
+    pct_top10_all=mean(pct_top10_all, na.rm=TRUE)),
+    by=.(source, target, scope, strategy)]
+print(conflict_summary)
+fwrite(conflict_summary, "data/bench_conflict_summary.csv")
+
+## Conflicting versus random genes: one value per list (mean over backends)
+per_list <- rem[source == "human" & n_sig_full > 0,
+                .(conflicts=mean(jaccard_conflicts), random=mean(jaccard_random)),
+                by=.(target, list)]
+print(per_list[, .(n=.N, conflicts=mean(conflicts), random=mean(random),
+    p=wilcox.test(conflicts, random, paired=TRUE, exact=FALSE)$p.value), by=target][
+    , p_holm := p.adjust(p, "holm")][])
+print(rem[list == "microglia"])
+```
+
+```{r plot, eval=FALSE}
+library(data.table)
+library(ggplot2)
+library(patchwork)
+cg <- fread("data/bench_conflict_genes.csv")[source == "human"]
+ef <- fread("data/bench_conflict_effects.csv.gz")[source == "human"]
+rem <- fread("data/bench_conflict_removal.csv.gz")[source == "human" & n_sig_full > 0]
+sp <- c("mouse", "rat", "zebrafish", "fly", "worm")
+base <- theme_minimal(base_size=12) +
+    theme(panel.grid.minor=element_blank(), legend.position="bottom",
+          plot.title.position="plot")
+
+a <- melt(cg, id.vars=c("target", "n_mapped_all"),
+          measure.vars=c("n_nested", "n_partial", "n_disjoint"))
+a[, `:=`(pct=100 * value / n_mapped_all, target=factor(target, sp),
+         type=factor(variable, c("n_disjoint", "n_partial", "n_nested"),
+                     c("No shared homolog", "Partly shared", "One set contains the other")))]
+tot <- a[, .(pct=sum(pct)), by=target]
+pa <- ggplot(a, aes(target, pct)) +
+    geom_col(aes(fill=type), width=0.7) +
+    geom_text(data=tot, aes(label=sprintf("%.1f%%", pct)), vjust=-0.5, size=3.6) +
+    scale_fill_manual(values=c("#B2182B", "#EF8A62", "#FDDBC7"), name=NULL) +
+    scale_y_continuous(expand=expansion(c(0, 0.1))) +
+    labs(title="Genes with conflicting homologs", x=NULL,
+         y="% of genes mapped by all backends") +
+    base + guides(fill=guide_legend(ncol=1))
+
+b <- ef[strategy == "all homologs"]
+b[, `:=`(target=factor(target, sp), scope=factor(scope, c("same genes", "own genes"),
+    c("Same genes (conflicts only)", "Own genes (conflicts and coverage)")))]
+pb <- ggplot(b, aes(target, pct_terms_all, fill=scope)) +
+    geom_boxplot(outlier.size=0.6, linewidth=0.4, alpha=0.85) +
+    scale_fill_manual(values=c("#2166AC", "#D1E5F0"), name=NULL) +
+    coord_cartesian(ylim=c(0, 100)) +
+    labs(title="Effect on enriched GO terms", x=NULL,
+         y="% of enriched terms found with all backends") +
+    base + guides(fill=guide_legend(ncol=1))
+
+d <- melt(rem[, .(conflicts=mean(jaccard_conflicts), random=mean(jaccard_random)),
+              by=.(target, list)], id.vars=c("target", "list"))
+d[, `:=`(target=factor(target, sp), variable=factor(variable, c("conflicts", "random"),
+    c("Conflicting genes", "Same number of random genes")))]
+pc <- ggplot(d, aes(target, 100 * value, fill=variable)) +
+    geom_boxplot(outlier.size=0.6, linewidth=0.4, alpha=0.85) +
+    scale_fill_manual(values=c("#B2182B", "grey80"), name="Genes removed") +
+    coord_cartesian(ylim=c(0, 100)) +
+    labs(title="Effect of removing genes", x=NULL,
+         y="Overlap of enriched terms (Jaccard, %)") +
+    base + guides(fill=guide_legend(ncol=1))
+
+ggsave("../figures/fig_conflict_effects.pdf",
+       pa + pb + pc + plot_annotation(tag_levels="a"), width=13, height=5.6)
+```

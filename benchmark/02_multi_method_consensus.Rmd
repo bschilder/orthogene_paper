@@ -1,0 +1,650 @@
+---
+title: "02: Multi-method homolog consensus"
+output: rmarkdown::html_vignette
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=TRUE, warning=FALSE)
+```
+
+How often do the three backends give the same human homolog(s) for a gene?
+20 model organisms, all mapped to human. All paths are relative to
+`benchmark`.
+
+**Input genes.** Every gene symbol that `all_genes(method="homologene")`
+returns for the species. These are the genes that HomoloGene knows about, not
+the whole genome, so coverage in this benchmark favours `homologene`
+(see `08_qfo_species.Rmd` for a comparison with a neutral input set).
+
+**Cleaning.** g:Profiler returns the string `"N/A"` for genes it cannot map and
+babelgene returns blank names for unnamed genes. Neither is a mapping, so both
+are removed with `orthogene:::find_all_nas()`.
+
+**Genomes.** All species are queried in one g:Profiler database version (the run
+stops if it changes). The column `gprofiler_organism` gives the genome used for
+each species, e.g. `btaurus` for cow and `celegans` for worm. An earlier version of
+`map_species()` picked a cow hybrid (`bihybrid`) and the WormBase ParaSite worm
+genome (`caelegprjna13758`) instead.
+
+**Gene classes.** Let `S(m)` be the set of human homologs that method `m`
+returns for a gene. A method *responds* if `S(m)` is not empty. Each mapped
+gene belongs to exactly one class:
+
+| class | responding methods | definition | paper's label |
+|-------|-------|------------|---------------|
+| `single_method_1to1` | 1 | one homolog | consensus (trivially) |
+| `single_method_1toM` | 1 | several homologs | conflict (but nothing disagrees) |
+| `agree_1to1` | >=2 | all `S(m)` identical, one homolog | consensus |
+| `agree_1toM` | >=2 | all `S(m)` identical, several homologs | conflict (but the methods agree) |
+| `nested` | >=2 | not identical, every pair of sets is nested | conflict |
+| `partial` | >=2 | every pair of sets overlaps, at least one pair is not nested | conflict |
+| `disjoint` | >=2 | at least one pair of methods shares no homolog | conflict |
+
+The columns `n_consensus`, `n_conflict` and `pct_consensus` keep the paper's
+definition (one unique homolog across the responding methods). The main summary
+is `pct_agree_testable`: among genes mapped by at least two methods, the
+percentage for which all responding methods return exactly the same homolog
+set. `pct_disjoint_testable` is the percentage with a real contradiction.
+
+**Other numbers quoted in the paper** (pooled agreement, Euler regions, symbols
+that only HomoloGene lists) are saved in `data/bench_consensus_extras.csv`, which
+this file and `08_qfo_species.Rmd` both write to. Each row has a count `n`, its
+denominator `total` and a `value` in the given `unit`.
+
+```{r run, eval=FALSE}
+source("load_orthogene.R")
+library(data.table)
+
+methods_list <- c("gprofiler", "homologene", "babelgene")
+species_list <- c(
+    "Pan troglodytes", "Macaca mulatta", "Canis lupus familiaris",
+    "Bos taurus", "Mus musculus", "Rattus norvegicus", "Gallus gallus",
+    "Xenopus (Silurana) tropicalis", "Danio rerio",
+    "Drosophila melanogaster", "Anopheles gambiae", "Caenorhabditis elegans",
+    "Arabidopsis thaliana", "Oryza sativa", "Saccharomyces cerevisiae",
+    "Schizosaccharomyces pombe", "Kluyveromyces lactis",
+    "Eremothecium gossypii", "Neurospora crassa", "Magnaporthe oryzae")
+
+## ---- Map all genes of one species with one backend ------------------------
+## Returns the unique (input_gene, ortholog_gene) pairs after removing NA, ""
+## and "N/A", and records what was removed. An error is kept as a status, so a
+## backend that fails is reported instead of disappearing.
+## Input names are only checked for NA and "": find_all_nas() would also drop the
+## real fly genes "na" (narrow abdomen) and "nan" (nanchung).
+is_blank <- function(x) is.na(x) | x == ""
+
+map_clean <- function(genes, species, method, tries = 4) {
+    organism <- tryCatch(unname(map_species(
+        species, method = method, verbose = FALSE, output_format =
+            if (method == "gprofiler") "id" else "taxonomy_id")),
+        error = function(e) NULL)
+    supported <- length(organism) == 1 && !is.na(organism)
+    t0 <- Sys.time()
+    raw <- NULL; status <- "unsupported"; err <- NA_character_
+    if (supported) for (i in seq_len(tries)) {
+        raw <- tryCatch(
+            as.data.table(map_orthologs(
+                genes = genes, input_species = species,
+                output_species = "human", method = method, verbose = FALSE)),
+            error = function(e) { err <<- conditionMessage(e); NULL })
+        if (!is.null(raw)) { status <- "ok"; break }
+        status <- "error"
+        Sys.sleep(5 * i)
+    }
+    if (is.null(raw) || nrow(raw) == 0)
+        raw <- data.table(input_gene = character(), ortholog_gene = character())
+    raw[, `:=`(input_gene = as.character(input_gene),
+               ortholog_gene = as.character(ortholog_gene))]
+    ok <- !is_blank(raw$input_gene) &
+        !orthogene:::find_all_nas(raw$ortholog_gene)
+    ## g:Profiler: was the input symbol recognised at all?
+    n_recognised <- if (method == "gprofiler" && nrow(raw) > 0)
+        uniqueN(raw$input_gene[!orthogene:::find_all_nas(raw$input_ensg)])
+        else NA_integer_
+    keep <- intersect(c("input_gene", "ortholog_gene", "ortholog_geneID",
+                        "support"), names(raw))
+    pairs <- unique(raw[ok, keep, with = FALSE])
+    stopifnot(all(pairs$input_gene %in% genes))
+    if (nrow(pairs) == 0 && status == "ok") status <- "no_mappings"
+    list(pairs = pairs, status = status, error = err,
+         organism = if (supported) as.character(organism) else NA_character_,
+         n_placeholder_genes = uniqueN(raw$input_gene[!ok]),
+         n_recognised = n_recognised,
+         secs = as.numeric(difftime(Sys.time(), t0, units = "secs")))
+}
+
+## ---- Classify every mapped gene -------------------------------------------
+## long: unique rows of input_gene, ortholog_gene, method
+classify_genes <- function(long) {
+    long <- unique(long[, .(input_gene, ortholog_gene, method)])
+    ## Homolog set per gene and method
+    sets <- long[, .(n = .N), by = .(input_gene, method)]
+    ## Support of every pair
+    supp <- long[, .(n_supp = .N), by = .(input_gene, ortholog_gene)]
+    per_gene <- merge(
+        sets[, .(n_methods = .N, n_min = min(n), n_max = max(n)),
+             by = input_gene],
+        supp[, .(n_union = .N, max_support = max(n_supp)), by = input_gene],
+        by = "input_gene")
+    ## Overlap of every pair of responding methods
+    ab <- merge(long, long, by = c("input_gene", "ortholog_gene"),
+                allow.cartesian = TRUE)[method.x < method.y,
+                .(n_shared = .N), by = .(input_gene, method.x, method.y)]
+    all_ab <- merge(sets, sets, by = "input_gene",
+                    allow.cartesian = TRUE)[method.x < method.y]
+    all_ab <- merge(all_ab, ab, all.x = TRUE,
+                    by = c("input_gene", "method.x", "method.y"))
+    all_ab[is.na(n_shared), n_shared := 0L]
+    pw <- all_ab[, .(all_identical = all(n_shared == n.x & n_shared == n.y),
+                     all_nested = all(n_shared == pmin(n.x, n.y)),
+                     any_disjoint = any(n_shared == 0)), by = input_gene]
+    per_gene <- merge(per_gene, pw, by = "input_gene", all.x = TRUE)
+    per_gene[, class := fcase(
+        n_methods == 1 & n_union == 1, "single_method_1to1",
+        n_methods == 1,                "single_method_1toM",
+        all_identical & n_union == 1,  "agree_1to1",
+        all_identical,                 "agree_1toM",
+        any_disjoint,                  "disjoint",
+        all_nested,                    "nested",
+        default = "partial")]
+    per_gene[]
+}
+
+## ---- Save single numbers ---------------------------------------------------
+## Rows of the same `source` are replaced, so every chunk can be rerun alone
+save_extras <- function(x, src, path = "data/bench_consensus_extras.csv") {
+    x <- data.table(source = src, x)
+    x[, run_date := as.character(run_date)]
+    if (file.exists(path)) {
+        old <- fread(path, na.strings = "",
+                     colClasses = list(character = "run_date"))
+        x <- rbind(old[old$source != src], x, fill = TRUE)
+    }
+    fwrite(x[order(x$source)], path)
+}
+
+## ---- Run ------------------------------------------------------------------
+gp_version <- gprofiler2::get_version_info()$gprofiler_version
+run_date <- as.character(Sys.Date())
+
+maps <- lapply(setNames(species_list, species_list), function(sp) {
+    message("==== ", sp)
+    genes <- unique(as.character(
+        all_genes(species = sp, method = "homologene", force = TRUE,
+                  verbose = FALSE)$Gene.Symbol))
+    genes <- genes[!is_blank(genes)]
+    Sys.sleep(1)  # be polite to g:Profiler
+    res <- lapply(setNames(methods_list, methods_list), function(m)
+        map_clean(genes, sp, m))
+    list(genes = genes, res = res)
+})
+## A backend that failed must not pass as "no mappings", and all species must
+## come from the same g:Profiler database
+stopifnot(
+    !any(unlist(lapply(maps, function(x) lapply(x$res, `[[`, "status"))) ==
+             "error"),
+    gprofiler2::get_version_info()$gprofiler_version == gp_version)
+
+to_long <- function(x, harmonise = NULL) {
+    long <- rbindlist(lapply(x$res, `[[`, "pairs"), idcol = "method",
+                      fill = TRUE)
+    if (!is.null(harmonise)) long <- harmonise(long)
+    unique(long[, .(input_gene, ortholog_gene, method)])
+}
+
+## Agreement of one pair of methods on the genes that both map
+pair_agree <- function(long, a, b) {
+    la <- long[method == a]; lb <- long[method == b]
+    both <- intersect(la$input_gene, lb$input_gene)
+    if (length(both) == 0) return(list(n = 0L, pct = NA_real_))
+    cl <- classify_genes(long[method %in% c(a, b) & input_gene %in% both])
+    list(n = length(both),
+         pct = round(100 * mean(cl$class %in% c("agree_1to1", "agree_1toM")), 2))
+}
+
+pct <- function(a, b) if (b == 0) NA_real_ else round(100 * a / b, 2)
+classes <- c("single_method_1to1", "single_method_1toM", "agree_1to1",
+             "agree_1toM", "nested", "partial", "disjoint")
+
+summarise_species <- function(sp, x, harmonise = NULL) {
+    long <- to_long(x, harmonise)
+    cl <- classify_genes(long)
+    n <- setNames(vapply(classes, function(k) sum(cl$class == k), integer(1)),
+                  classes)
+    n_map <- nrow(cl)
+    n_test <- sum(cl$n_methods >= 2)
+    responding <- names(which(vapply(x$res, function(r)
+        nrow(r$pairs) > 0, logical(1))))
+    cnt <- long[, .(pairs = .N, genes = uniqueN(input_gene)), by = method]
+    gh <- pair_agree(long, "gprofiler", "homologene")
+    g_n <- function(m, col) { v <- cnt[method == m][[col]]
+        if (length(v)) v else 0L }
+    stopifnot(n_map <= length(x$genes), sum(n) == n_map)
+    data.table(
+        species = sp,
+        n_input_genes = length(x$genes),
+        n_mapped_genes = n_map,
+        ## Paper's definition: one unique homolog over all methods
+        n_consensus = sum(cl$n_union == 1),
+        n_conflict = sum(cl$n_union > 1),
+        pct_consensus = pct(sum(cl$n_union == 1), n_map),
+        time_secs = round(sum(vapply(x$res, `[[`, numeric(1), "secs")), 2),
+        ## Unique (gene, homolog) pairs per responding method
+        method_coverage = paste0(responding, "=",
+            vapply(responding, g_n, integer(1), col = "pairs"),
+            collapse = "; "),
+        n_methods_responding = length(responding),
+        methods_responding = paste(responding, collapse = ";"),
+        status_gprofiler = x$res$gprofiler$status,
+        status_homologene = x$res$homologene$status,
+        status_babelgene = x$res$babelgene$status,
+        gprofiler_organism = x$res$gprofiler$organism,
+        n_genes_gprofiler = g_n("gprofiler", "genes"),
+        n_genes_homologene = g_n("homologene", "genes"),
+        n_genes_babelgene = g_n("babelgene", "genes"),
+        n_input_recognised_gprofiler = x$res$gprofiler$n_recognised,
+        pct_input_mapped = pct(n_map, length(x$genes)),
+        ## Genes for which agreement can be tested at all
+        n_testable = n_test,
+        pct_testable = pct(n_test, n_map),
+        n_mapped_by_3 = sum(cl$n_methods == 3),
+        as.data.table(as.list(setNames(n, paste0("n_", classes)))),
+        ## >=2 methods and one identical homolog, as % of all mapped genes
+        pct_consensus_supported = pct(n[["agree_1to1"]], n_map),
+        ## Main summary: identical homolog sets among testable genes
+        pct_agree_testable = pct(n[["agree_1to1"]] + n[["agree_1toM"]], n_test),
+        pct_consensus_testable = pct(n[["agree_1to1"]], n_test),
+        pct_disjoint_testable = pct(n[["disjoint"]], n_test),
+        ## No homolog at all is supported by two methods
+        n_no_shared_homolog = sum(cl$n_methods >= 2 & cl$max_support == 1),
+        ## Same two methods in every species where both respond
+        n_genes_gprofiler_homologene = gh$n,
+        pct_agree_gprofiler_homologene = gh$pct)
+}
+
+bench_multi <- rbindlist(lapply(species_list, function(sp)
+    summarise_species(sp, maps[[sp]])))
+
+## ---- Sensitivity: outdated human gene symbols ------------------------------
+## The HomoloGene table is from 2014 and uses the human symbols of that time
+## (e.g. SEPT2, now SEPTIN2). Two methods can therefore name the same human
+## gene differently. Update all human symbols to the current ones and repeat:
+## homologene by Entrez ID; others by symbol, with alias as fallback when
+## the symbol is not current and the alias points to one gene only.
+hs <- org.Hs.eg.db::org.Hs.eg.db
+eg2sym <- as.data.table(AnnotationDbi::select(
+    hs, keys = AnnotationDbi::keys(hs, "ENTREZID"), columns = "SYMBOL",
+    keytype = "ENTREZID"))
+alias <- as.data.table(AnnotationDbi::select(
+    hs, keys = AnnotationDbi::keys(hs, "ALIAS"), columns = "SYMBOL",
+    keytype = "ALIAS"))[, .(SYMBOL = SYMBOL[1], n = uniqueN(SYMBOL)), by = ALIAS]
+alias <- alias[n == 1]
+harmonise_human <- function(long) {
+    long <- copy(long)
+    by_sym <- function(s) {
+        new <- alias$SYMBOL[match(s, alias$ALIAS)]
+        ifelse(s %in% eg2sym$SYMBOL | is.na(new), s, new)
+    }
+    by_id <- eg2sym$SYMBOL[match(as.character(long$ortholog_geneID),
+                                 eg2sym$ENTREZID)]
+    long[, ortholog_gene := ifelse(method == "homologene" & !is.na(by_id),
+                                   by_id, by_sym(ortholog_gene))]
+    long[]
+}
+harmonised <- rbindlist(lapply(species_list, function(sp)
+    summarise_species(sp, maps[[sp]], harmonise_human)))
+bench_multi[, `:=`(
+    pct_agree_testable_current_symbols = harmonised$pct_agree_testable,
+    pct_disjoint_testable_current_symbols = harmonised$pct_disjoint_testable,
+    gprofiler_version = gp_version,
+    run_date = run_date)]
+
+fwrite(bench_multi, "data/bench_multi_method.csv.gz")
+
+## ---- Numbers quoted in the text ---------------------------------------------
+num_row <- function(metric, n, total, species = NA, method = NA, value = NULL,
+                    unit = "%", description = NA) {
+    data.table(metric, species, method, n, total,
+               value = if (is.null(value)) round(100 * n / total, 2) else value,
+               unit, description)
+}
+b <- bench_multi
+tested <- b[n_testable > 0]
+n_differ <- sum(b$n_nested + b$n_partial + b$n_disjoint)
+pooled <- rbind(
+    num_row("agree_testable_pooled", sum(tested$n_agree_1to1 + tested$n_agree_1toM),
+        sum(tested$n_testable), description = paste(
+            "Genes mapped by >=2 backends with identical homolog sets,",
+            nrow(tested), "testable species")),
+    rbindlist(lapply(0:3, function(k) num_row(
+        paste0("species_with_", k, "_responding_backends"),
+        sum(b$n_methods_responding == k), nrow(b),
+        description = "A backend responds if it returns >=1 human homolog"))),
+    num_row("conflict_genes_backends_differ", n_differ, sum(b$n_conflict),
+        description = "Conflict genes (paper's definition), all species"),
+    num_row("conflict_genes_nested", sum(b$n_nested), n_differ,
+        description = "One homolog set contains the other"),
+    num_row("conflict_genes_partial", sum(b$n_partial), n_differ,
+        description = "Sets overlap, neither contains the other"),
+    num_row("conflict_genes_disjoint", sum(b$n_disjoint), n_differ,
+        description = ">=2 backends share no homolog"),
+    num_row("conflict_genes_no_disagreement",
+        sum(b$n_agree_1toM + b$n_single_method_1toM), sum(b$n_conflict),
+        description = "Identical 1:many sets, or one backend only"))
+
+## Euler regions: unique (input gene, human homolog) pairs
+euler_species <- c("Pan troglodytes", "Macaca mulatta", "Mus musculus",
+                   "Danio rerio", "Drosophila melanogaster",
+                   "Caenorhabditis elegans")
+euler_regions <- rbindlist(lapply(euler_species, function(sp) {
+    per_pair <- to_long(maps[[sp]])[, .(
+        region = paste(methods_list[methods_list %in% method],
+                       collapse = "+")), by = .(input_gene, ortholog_gene)]
+    reg <- per_pair[, .N, by = region]
+    num_row("euler_region", reg$N, nrow(per_pair), species = sp,
+        method = reg$region,
+        description = "Pairs returned by exactly these backends")
+}))
+save_extras(cbind(rbind(pooled, euler_regions),
+                  gprofiler_version = gp_version, run_date = run_date),
+            src = "02 run")
+```
+
+```{r plot, eval=FALSE}
+library(data.table)
+library(ggplot2)
+library(patchwork)
+
+method_cols <- c(gprofiler = "#F5A623", homologene = "#4A3B8F",
+                 babelgene = "#87CEEB")
+bench_multi <- fread("data/bench_multi_method.csv.gz")
+bench_multi[, label := sub(" \\(Silurana\\)", "", species)]
+## Exact percentages: the saved ones are already rounded to 2 decimals
+bench_multi[n_testable > 0,
+            pct_agree_testable := 100 * (n_agree_1to1 + n_agree_1toM) / n_testable]
+
+## Dot panel: which backends returned at least one mapping.
+## `lv` is the species order of the bar panel, so rows always line up.
+dot_panel <- function(d, lv) {
+    dots <- rbindlist(lapply(names(method_cols), function(m) d[, .(
+        label, method = m, hit = get(paste0("n_genes_", m)) > 0)]))
+    dots[, `:=`(label = factor(label, lv),
+                method = factor(method, names(method_cols)))]
+    ggplot(dots, aes(method, label, colour = method)) +
+        geom_point(aes(shape = hit), size = 2.8, stroke = 0.7) +
+        scale_shape_manual(values = c(`TRUE` = 16, `FALSE` = 1)) +
+        scale_colour_manual(values = method_cols) +
+        scale_y_discrete(limits = lv) +
+        labs(x = NULL, y = NULL) +
+        theme_minimal(base_size = 11) +
+        theme(legend.position = "none", panel.grid = element_blank(),
+              axis.text.y = element_blank(),
+              axis.text.x = element_text(angle = 45, hjust = 1))
+}
+bar_theme <- theme_minimal(base_size = 11) +
+    theme(panel.grid.minor = element_blank(),
+          panel.grid.major.y = element_blank(),
+          axis.text.y = element_text(face = "italic"),
+          legend.position = "top", legend.justification = "left",
+          legend.title = element_blank())
+
+## ---- Consensus ------------------------------------------------------------
+d <- bench_multi[order(!is.na(pct_agree_testable), pct_agree_testable,
+                       -xtfrm(label))]
+lv <- d$label
+d[, label := factor(label, lv)]
+d[, txt := ifelse(is.na(pct_agree_testable),
+    "not testable: one backend returned mappings",
+    sprintf("%.1f%%  (n = %s)", pct_agree_testable,
+            formatC(n_testable, big.mark = ",", format = "d")))]
+p_cons <- ggplot(d, aes(pct_agree_testable, label)) +
+    geom_col(fill = "steelblue", width = 0.75, na.rm = TRUE) +
+    geom_text(aes(x = ifelse(is.na(pct_agree_testable), 0, pct_agree_testable),
+                  label = txt, colour = is.na(pct_agree_testable)),
+              hjust = 0, nudge_x = 1, size = 3) +
+    scale_colour_manual(values = c(`TRUE` = "grey45", `FALSE` = "black"),
+                        guide = "none") +
+    scale_x_continuous(breaks = seq(0, 100, 25), limits = c(0, 128),
+                       expand = c(0, 0)) +
+    scale_y_discrete(limits = lv) +
+    labs(x = "% of genes mapped by \u2265 2 backends for which all\nresponding backends return the same human homolog(s)",
+         y = NULL) +
+    bar_theme
+ggsave("../figures/multi_method_consensus.pdf",
+       p_cons + dot_panel(bench_multi, lv) + plot_layout(widths = c(7, 1)),
+       width = 8.5, height = 5.5, device = cairo_pdf)
+
+## ---- Conflicts ------------------------------------------------------------
+cls <- c(n_disjoint = "Two backends share no homolog",
+         n_partial = "Sets overlap, neither contains the other",
+         n_nested = "One set contains the other",
+         n_agree_1toM = "Same set of several homologs (no disagreement)",
+         n_single_method_1toM = "One backend only, several homologs (no disagreement)")
+cls_cols <- setNames(c("#B2182B", "#E34A33", "#FDBB84", "#BDBDBD", "#E0E0E0"),
+                     cls)
+bench_multi[, n_disagree := n_disjoint + n_partial + n_nested]
+lv2 <- bench_multi[order(n_disagree, n_conflict, -xtfrm(label))]$label
+long <- melt(bench_multi, id.vars = "label", measure.vars = names(cls),
+             variable.name = "class", value.name = "n")
+long[, `:=`(class = factor(cls[as.character(class)], rev(cls)),
+            label = factor(label, lv2))]
+tot <- bench_multi[, .(label = factor(label, lv2), n_conflict,
+    txt = paste0(formatC(n_disagree, big.mark = ",", format = "d"), " / ",
+                 formatC(n_conflict, big.mark = ",", format = "d")))]
+p_conf <- ggplot(long, aes(n, label)) +
+    geom_col(aes(fill = class), width = 0.75) +
+    geom_text(data = tot, aes(x = n_conflict, label = txt), hjust = 0,
+              nudge_x = 40, size = 3) +
+    scale_fill_manual(values = cls_cols, breaks = unname(cls)) +
+    scale_x_continuous(expand = c(0, 0), labels = scales::comma,
+                       limits = c(0, max(tot$n_conflict) * 1.17)) +
+    scale_y_discrete(limits = lv2) +
+    labs(x = "Genes with more than one human homolog across backends\n(label: genes on which backends disagree / all)",
+         y = NULL) +
+    bar_theme +
+    guides(fill = guide_legend(ncol = 2, byrow = TRUE)) +
+    theme(legend.key.size = unit(0.35, "cm"),
+          legend.text = element_text(size = 8),
+          legend.location = "plot")
+ggsave("../figures/multi_method_conflicts.pdf",
+       p_conf + dot_panel(bench_multi, lv2) + plot_layout(widths = c(7, 1)),
+       width = 8.5, height = 6, device = cairo_pdf)
+```
+
+Euler diagrams of unique (input gene, human homolog) pairs. Ellipses are used
+because circles cannot show these areas exactly. Areas are proportional to counts
+within a panel, not between panels. A label that does not fit into its region is
+placed outside with a line.
+
+```{r plot_euler, eval=FALSE}
+library(data.table)
+library(eulerr)
+library(ggplot2)
+library(patchwork)
+set.seed(1)
+
+method_cols <- c(gprofiler = "#F5A623", homologene = "#4A3B8F",
+                 babelgene = "#87CEEB")
+common <- c("Pan troglodytes" = "chimpanzee", "Macaca mulatta" = "macaque",
+            "Mus musculus" = "mouse", "Danio rerio" = "zebrafish",
+            "Drosophila melanogaster" = "fly",
+            "Caenorhabditis elegans" = "worm")
+regions <- fread("data/bench_consensus_extras.csv")[metric == "euler_region"]
+
+## Is the point inside the ellipse?
+inside <- function(x, y, e) {
+    dx <- x - e$h; dy <- y - e$k
+    ((dx * cos(e$phi) + dy * sin(e$phi)) / e$a)^2 +
+        ((dy * cos(e$phi) - dx * sin(e$phi)) / e$b)^2 <= 1
+}
+## Backends whose ellipse contains the point, e.g. "gprofiler+babelgene"
+region_at <- function(x, y, ell) {
+    key <- do.call(paste0, lapply(names(method_cols), function(m)
+        ifelse(inside(x, y, ell[[m]]), paste0(m, "+"), "")))
+    sub("\\+$", "", key)
+}
+
+euler_panel <- function(sp, tag) {
+    d <- regions[species == sp]
+    fit <- euler(setNames(d$n, gsub("+", "&", d$method, fixed = TRUE)),
+                 shape = "ellipse")
+    ## Scale every panel to the same size
+    ell <- as.data.frame(fit$ellipses)[names(method_cols), ]
+    th <- seq(0, 2 * pi, length.out = 361)
+    outline <- function(e) data.table(
+        x = e$h + e$a * cos(th) * cos(e$phi) - e$b * sin(th) * sin(e$phi),
+        y = e$k + e$a * cos(th) * sin(e$phi) + e$b * sin(th) * cos(e$phi))
+    o <- rbindlist(lapply(split(ell, rownames(ell)), outline))
+    mid <- c(mean(range(o$x)), mean(range(o$y)))
+    sc <- max(diff(range(o$x)), diff(range(o$y))) / 2
+    ell$h <- (ell$h - mid[1]) / sc; ell$k <- (ell$k - mid[2]) / sc
+    ell$a <- ell$a / sc; ell$b <- ell$b / sc
+    ell <- split(ell, rownames(ell))
+    o <- rbindlist(lapply(ell, outline), idcol = "method")
+
+    ## Label position: the point of each region that is farthest from any outline
+    g <- as.data.table(expand.grid(x = seq(-1, 1, 0.01), y = seq(-1, 1, 0.01)))
+    g[, region := region_at(x, y, ell)]
+    g <- g[region != ""]
+    g[, dist := sqrt(vapply(seq_len(.N), function(i)
+        min((o$x - x[i])^2 + (o$y - y[i])^2), numeric(1)))]
+    ## Drawn area vs count, in percentage points (grid approximation)
+    drawn <- g[, .N, by = region]
+    err <- max(abs(100 * d$n / sum(d$n) - 100 *
+        ifelse(is.na(match(d$method, drawn$region)), 0,
+               drawn$N[match(d$method, drawn$region)]) / sum(drawn$N)))
+    message(sp, ": largest area error ", round(err, 2), " percentage points")
+    lab <- g[order(-dist), .SD[1], by = region]
+    lab[, n := d$n[match(region, d$method)]]
+    stopifnot(!anyNA(lab$n), nrow(lab) == nrow(d))
+    lab[, txt := formatC(n, big.mark = ",", format = "d")]
+
+    ## Does the label fit into its region?
+    lab[, fits := mapply(function(x, y, r, w) {
+        bx <- expand.grid(x = x + w * seq(-1, 1, 0.1),
+                          y = y + 0.06 * seq(-1, 1, 0.25))
+        all(region_at(bx$x, bx$y, ell) == r)
+    }, x, y, region, 0.036 * nchar(txt))]
+    ## If not, move it outwards until it is clear of all ellipses
+    lab[, ang := atan2(y, x)]
+    lab[, rad := mapply(function(x, y, a) {
+        r <- seq(sqrt(x^2 + y^2), 2, 0.01)
+        max(r[region_at(r * cos(a), r * sin(a), ell) != ""]) + 0.08
+    }, x, y, ang)]
+    lab[, `:=`(lx = ifelse(fits, x, (rad + 0.02) * cos(ang)),
+               ly = ifelse(fits, y, (rad + 0.02) * sin(ang)),
+               hj = ifelse(fits, 0.5, (1 - cos(ang)) / 2),
+               vj = ifelse(fits, 0.5, (1 - sin(ang)) / 2))]
+    ggplot(o, aes(x, y)) +
+        geom_polygon(aes(fill = method, colour = method), alpha = 0.22,
+                     linewidth = 0.8) +
+        geom_segment(data = lab[fits == FALSE],
+                     aes(xend = rad * cos(ang), yend = rad * sin(ang)),
+                     linewidth = 0.3, colour = "grey30") +
+        geom_point(data = lab[fits == FALSE], size = 0.5, colour = "grey30") +
+        geom_text(data = lab, aes(lx, ly, label = txt, hjust = hj, vjust = vj),
+                  size = 3.1) +
+        scale_fill_manual("Method", values = method_cols,
+                          breaks = names(method_cols)) +
+        scale_colour_manual("Method", values = method_cols,
+                            breaks = names(method_cols)) +
+        coord_fixed(xlim = c(-1.25, 1.25), ylim = c(-1.2, 1.2), clip = "off") +
+        labs(tag = tag, title = bquote(
+            italic(.(sub("^(.)[a-z]+", "\\1.", sp))) *
+                .(paste0(" (", common[[sp]], ")")))) +
+        theme_void(base_size = 12) +
+        theme(plot.title = element_text(size = 12, hjust = 0.5),
+              plot.tag = element_text(size = 14, face = "bold"),
+              plot.margin = margin(4, 4, 4, 4))
+}
+panels <- Map(euler_panel, names(common), letters[seq_along(common)])
+ggsave("../figures/multi_method_venn.pdf",
+       guide_area() / wrap_plots(panels, ncol = 2) +
+           plot_layout(guides = "collect", heights = c(0.04, 1)) &
+           theme(legend.position = "top"),
+       width = 9, height = 12.5, device = cairo_pdf)
+```
+
+## Main Fig. 1e: mouse to human 1:1 orthologs
+
+Regions are counts of unique (mouse gene, human gene) pairs, as in the first
+version of the figure. `n_input_genes` counts mouse genes instead, whatever
+human gene they map to.
+
+The input is HomoloGene's own gene list, so pairs that only `homologene` returns
+may simply use symbols that the other backends do not know. The last part counts
+these pairs in two ways: the mouse symbol is in neither of the other backends' gene
+lists (`all_genes()`, ignoring case), or g:Profiler does not recognise it at all
+when queried (not even as an alias) and babelgene does not list it.
+
+`save_extras()` and `num_row()` are defined in the `run` chunk.
+
+```{r fig1_venn, eval=FALSE}
+source("load_orthogene.R")
+library(data.table)
+
+methods_list <- c("gprofiler", "homologene", "babelgene")
+gp_version <- gprofiler2::get_version_info()$gprofiler_version
+genes <- unique(all_genes("mouse", method = "homologene", force = TRUE,
+                          verbose = FALSE)$Gene.Symbol)
+one2one <- lapply(setNames(methods_list, methods_list), function(m) {
+    d <- as.data.table(convert_orthologs(
+        genes, input_species = "mouse", output_species = "human",
+        method = m, non121_strategy = "drop_both_species",
+        gene_output = "columns", verbose = FALSE))
+    stopifnot(!anyDuplicated(d$input_gene), !anyDuplicated(d$ortholog_gene),
+              !any(orthogene:::find_all_nas(d$ortholog_gene)))
+    d[, .(input_gene, ortholog_gene)]
+})
+count_regions <- function(sets) {
+    u <- unique(unlist(sets, use.names = FALSE))
+    key <- do.call(paste0, lapply(names(sets), function(m)
+        ifelse(u %in% sets[[m]], paste0(m, "+"), "")))
+    table(sub("\\+$", "", key))
+}
+reg_pairs <- count_regions(lapply(one2one, function(d)
+    paste(d$input_gene, d$ortholog_gene)))
+reg_genes <- count_regions(lapply(one2one, `[[`, "input_gene"))
+tot <- vapply(one2one, nrow, integer(1))
+regions <- c("gprofiler+homologene+babelgene", "gprofiler", "homologene",
+             "babelgene", "gprofiler+homologene", "gprofiler+babelgene",
+             "homologene+babelgene")
+venn_counts <- rbind(
+    data.table(region = regions, n = as.integer(reg_pairs[regions]),
+               n_input_genes = as.integer(reg_genes[regions])),
+    data.table(region = paste0("total_", names(tot)), n = unname(tot),
+               n_input_genes = unname(tot)),
+    data.table(region = "input_mouse_genes", n = length(genes),
+               n_input_genes = length(genes)))
+venn_counts[, `:=`(
+    gprofiler_version = gp_version, run_date = as.character(Sys.Date()))]
+fwrite(venn_counts, "data/fig1_venn_counts.csv")
+
+## ---- Why are pairs unique to homologene? -------------------------------------
+pair_id <- lapply(one2one, function(d) paste(d$input_gene, d$ortholog_gene))
+only <- one2one$homologene[!pair_id$homologene %in%
+                               c(pair_id$gprofiler, pair_id$babelgene)]
+listed <- lapply(c(gprofiler = "gprofiler", babelgene = "babelgene"),
+                 function(m) toupper(all_genes("mouse", method = m, force = TRUE,
+                                               verbose = FALSE)$Gene.Symbol))
+sym <- toupper(only$input_gene)
+raw <- map_orthologs(only$input_gene, input_species = "mouse",
+                     output_species = "human", method = "gprofiler",
+                     verbose = FALSE)
+recognised <- toupper(raw$input_gene[!orthogene:::find_all_nas(raw$input_ensg)])
+stopifnot(nrow(only) == venn_counts[region == "homologene"]$n,
+          gprofiler2::get_version_info()$gprofiler_version == gp_version)
+save_extras(cbind(rbind(
+    num_row("fig1e_homologene_only_symbol_not_listed",
+        sum(!sym %in% unlist(listed)), nrow(only), "Mus musculus", "homologene",
+        description = paste(
+            "Homologene-only 1:1 pairs whose mouse symbol is in neither",
+            "g:Profiler's nor babelgene's gene list (ignoring case)")),
+    num_row("fig1e_homologene_only_symbol_not_recognised",
+        sum(!sym %in% c(recognised, listed$babelgene)), nrow(only),
+        "Mus musculus", "homologene", description = paste(
+            "As above, but g:Profiler does not recognise the symbol at all,",
+            "not even as an alias"))),
+    gprofiler_version = gp_version, run_date = as.character(Sys.Date())),
+    src = "02 fig1_venn")
+```

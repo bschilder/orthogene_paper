@@ -1,0 +1,12 @@
+region,n,n_input_genes,gprofiler_version,run_date
+gprofiler+homologene+babelgene,13182,13222,e114_eg62_p19_9dc92ac8,2026-12-19
+gprofiler,176,85,e114_eg62_p19_9dc92ac8,2026-12-19
+homologene,1830,1642,e114_eg62_p19_9dc92ac8,2026-12-19
+babelgene,167,76,e114_eg62_p19_9dc92ac8,2026-12-19
+gprofiler+homologene,1232,1306,e114_eg62_p19_9dc92ac8,2026-12-19
+gprofiler+babelgene,346,323,e114_eg62_p19_9dc92ac8,2026-12-19
+homologene+babelgene,238,312,e114_eg62_p19_9dc92ac8,2026-12-19
+total_gprofiler,14936,14936,e114_eg62_p19_9dc92ac8,2026-12-19
+total_homologene,16482,16482,e114_eg62_p19_9dc92ac8,2026-12-19
+total_babelgene,13933,13933,e114_eg62_p19_9dc92ac8,2026-12-19
+input_mouse_genes,21207,21207,e114_eg62_p19_9dc92ac8,2026-12-19
