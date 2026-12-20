@@ -19,7 +19,8 @@ plots <- list(
     "08_qfo_species.Rmd" = c("helpers", "plot"),
     "09_method_summary.Rmd" = c("summary", "plot"),
     "10_biomart_comparison.Rmd" = c("functions", "plot"),
-    "13_conflicting_assignments.Rmd" = "plot"
+    "13_conflicting_assignments.Rmd" = "plot",
+    "14_homology_relationships.Rmd" = "plot"
 )
 
 ## Code of the named chunks of an Rmd

@@ -1,0 +1,431 @@
+---
+title: "14: One-to-one, one-to-many, many-to-one and many-to-many homologs"
+output: rmarkdown::html_vignette
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo=TRUE, message=TRUE, warning=FALSE)
+```
+
+How do the 8 benchmarks of Fig. 1f change when homologs that are not 1:1 are
+kept? Relationships are named from the input gene to its homologs: in a 1:many
+relationship, one input gene has several homologs.
+
+**Part 1: what to keep.** Every benchmark is repeated with the four filters of
+`convert_orthologs()`:
+
+| Kept | `non121_strategy` | Rule |
+|---|---|---|
+| 1:1 only | `drop_both_species` (default) | Neither gene has a second partner |
+| 1:1 + many:1 | `drop_input_species` | The input gene has one homolog |
+| 1:1 + 1:many | `drop_output_species` | The homolog has one input gene |
+| all | `keep_both_species` | No filter, so many:many is included |
+
+Part 1 scores complete conversions, not each type alone: types other than 1:1 are
+rare, so a gene set converted with only one of them would mostly be empty.
+
+**Part 2: each type alone.** All human to mouse pairs of the genes in MSigDB are
+classified once. A group of linked genes is many:many if it has several genes on
+both sides. For each type: share of the mapped human genes, share of the pairs that
+another backend also returns, and share of the converted genes that are in the
+mouse gene set of the same name.
+
+Inputs, filters and scores are those of 04-08. The chunk `summary` stops if the
+results differ from `backend_summary.csv` (Fig. 1f). There, the first six measures
+use 1:1 homologs only, and cross-validation and coverage use all homologs.
+
+As in the other benchmarks, many annotations are inferred by homology, so the
+results show consistency, not accuracy. Run from `benchmark`, after 04-09.
+
+```{r functions, eval=FALSE}
+source("load_orthogene.R")
+library(data.table)
+library(Matrix)
+
+backends <- c("gprofiler", "homologene", "babelgene")
+strategies <- c("1:1 only" = "drop_both_species",
+                "1:1 + many:1" = "drop_input_species",
+                "1:1 + 1:many" = "drop_output_species",
+                "all" = "keep_both_species")
+kept_levels <- names(strategies)
+type_levels <- c("1:1", "many:1", "1:many", "many:many")
+
+with_retry <- function(f, tries = 5) {
+    for (i in seq_len(tries)) {
+        res <- tryCatch(f(), error = identity)
+        if (!inherits(res, "error")) return(res)
+        Sys.sleep(5 * 2^(i - 1))
+    }
+    stop(res)
+}
+
+## Unique (input gene, homolog) pairs. Missing names are not mappings.
+map_pairs <- function(genes, from, to, method) {
+    if (method == "gprofiler") Sys.sleep(1)  # be polite to g:Profiler
+    m <- as.data.table(with_retry(function() map_orthologs(
+        genes = genes, input_species = from, output_species = to,
+        method = method, verbose = FALSE)))
+    m <- unique(m[, .(input_gene = as.character(input_gene),
+                      ortholog_gene = as.character(ortholog_gene))])
+    m[!orthogene:::find_all_nas(input_gene) &
+          !orthogene:::find_all_nas(ortholog_gene)]
+}
+
+## Same rule as orthogene:::drop_non121(), within each group of `by`
+keep_pairs <- function(d, kept, by = character()) {
+    repeated <- function(col) {
+        duplicated(d, by = c(by, col)) |
+            duplicated(d, by = c(by, col), fromLast = TRUE)
+    }
+    switch(kept,
+           "1:1 only" = d[!repeated("input_gene") & !repeated("ortholog_gene")],
+           "1:1 + many:1" = d[!repeated("input_gene")],
+           "1:1 + 1:many" = d[!repeated("ortholog_gene")],
+           "all" = d)
+}
+
+pair_type <- function(d) {
+    d <- copy(d)
+    d[, n_homologs := .N, by = input_gene]
+    d[, n_inputs := .N, by = ortholog_gene]
+    d[, max_inputs := max(n_inputs), by = input_gene]
+    d[, max_homologs := max(n_homologs), by = ortholog_gene]
+    d[, fcase(n_homologs == 1 & n_inputs == 1, "1:1",
+              n_homologs == 1 & max_homologs == 1, "many:1",
+              n_homologs > 1 & max_inputs == 1, "1:many",
+              default = "many:many")]
+}
+
+## Gene sets: data.table(term, gene). The filter is applied within each set.
+convert_sets <- function(sets, map, kept) {
+    m <- merge(sets[, .(term, input_gene = gene)], map, by = "input_gene",
+               allow.cartesian = TRUE)
+    unique(keep_pairs(m, kept, "term")[, .(term, gene = ortholog_gene)])
+}
+
+## F1 score per term. Terms without any converted gene score 0.
+score_f1 <- function(conv, native, terms) {
+    n <- function(d) {
+        x <- d[, .N, by = term][terms, N, on = "term"]
+        fifelse(is.na(x), 0L, x)
+    }
+    2 * n(conv[native, on = .(term, gene), nomatch = NULL]) /
+        (n(conv) + n(native))
+}
+
+## Is the target set of the same name the most similar one (Jaccard, ties count
+## as a success)? Sets that share no gene with it are failures. See 07.
+is_top1 <- function(conv, target, terms, chunk = 1000) {
+    target_terms <- unique(target$term)
+    genes <- union(target$gene, conv$gene)
+    incidence <- function(d, cols) sparseMatrix(
+        i = match(d$gene, genes), j = match(d$term, cols), x = 1,
+        dims = c(length(genes), length(cols)))
+    tm <- incidence(target, target_terms); cm <- incidence(conv, terms)
+    n_t <- colSums(tm); n_c <- colSums(cm)
+    k <- split(seq_along(terms), ceiling(seq_along(terms) / chunk))
+    unlist(lapply(k, function(k) {
+        inter <- as.matrix(crossprod(cm[, k, drop = FALSE], tm))
+        jac <- inter / (outer(n_c[k], n_t, "+") - inter)
+        s <- jac[cbind(seq_along(k), match(terms[k], target_terms))]
+        s > 0 & rowSums(jac > s + 1e-12) == 0
+    }), use.names = FALSE)
+}
+
+## All combinations of backend and filter
+all_combos <- function(f) rbindlist(lapply(backends, function(b) rbindlist(
+    lapply(kept_levels, function(k) cbind(data.table(backend = b, kept = k),
+                                          as.data.table(f(b, k)))))))
+
+gp_version <- gprofiler2::get_version_info()$gprofiler_version
+```
+
+## MSigDB gene sets: match, pathway recovery, and each type alone
+
+```{r run_msigdb, eval=FALSE}
+get_sets <- function(prefix, ...) unique(as.data.table(msigdbr::msigdbr(...))[
+    , .(term = sub(paste0("^", prefix, "_"), "", gs_name), gene = gene_symbol)])
+human_sets <- list(
+    Reactome = get_sets("REACTOME", species = "Homo sapiens", collection = "C2",
+                        subcollection = "CP:REACTOME"),
+    "GO:BP" = get_sets("GOBP", species = "Homo sapiens", collection = "C5",
+                       subcollection = "GO:BP"))
+mouse_sets <- list(
+    Reactome = get_sets("REACTOME", species = "Mus musculus", db_species = "MM",
+                        collection = "M2", subcollection = "CP:REACTOME"),
+    "GO:BP" = get_sets("GOBP", species = "Mus musculus", db_species = "MM",
+                       collection = "M5", subcollection = "GO:BP"))
+shared <- Map(function(m, h) intersect(m$term, h$term), mouse_sets, human_sets)
+human_genes <- unique(unlist(Map(function(h, s) h[term %in% s]$gene,
+                                 human_sets, shared)))
+to_mouse <- sapply(backends, map_pairs, genes = human_genes, from = "human",
+                   to = "mouse", simplify = FALSE)
+to_human <- sapply(backends, map_pairs, from = "mouse", to = "human",
+                   genes = mouse_sets$Reactome[term %in% shared$Reactome, unique(gene)],
+                   simplify = FALSE)
+
+## The filters must equal those of the package
+for (m in to_mouse) for (k in kept_levels) stopifnot(fsetequal(
+    keep_pairs(m, k),
+    as.data.table(orthogene:::drop_non121(copy(m), strategies[[k]],
+                                          verbose = FALSE))))
+
+res_match <- rbindlist(lapply(names(shared), function(co) {
+    terms <- shared[[co]]
+    h <- human_sets[[co]][term %in% terms]; m <- mouse_sets[[co]][term %in% terms]
+    all_combos(function(b, k) list(
+        metric = paste0("Gene set match (", co, " F1)"),
+        value = 100 * mean(score_f1(convert_sets(h, to_mouse[[b]], k), m, terms)),
+        n = length(terms), unit = "gene sets"))
+}))
+
+terms <- shared$Reactome
+res_pathway <- all_combos(function(b, k) {
+    hits <- c(
+        mean(is_top1(convert_sets(human_sets$Reactome[term %in% terms],
+                                  to_mouse[[b]], k), mouse_sets$Reactome, terms)),
+        mean(is_top1(convert_sets(mouse_sets$Reactome[term %in% terms],
+                                  to_human[[b]], k), human_sets$Reactome, terms)))
+    list(metric = "Pathway recovery (Reactome top-1)", value = 100 * mean(hits),
+         n = 2L * length(terms), unit = "pathways, both directions")
+})
+
+## Each type alone
+for (b in backends) to_mouse[[b]][, type := pair_type(.SD)]
+id <- lapply(to_mouse, function(d) paste(d$input_gene, d$ortholog_gene))
+res_type <- rbindlist(lapply(backends, function(b) {
+    d <- copy(to_mouse[[b]])
+    others <- setdiff(backends, b)
+    d[, confirmed := id[[b]] %in% unlist(id[others])]
+    d[, testable := input_gene %in% unlist(lapply(to_mouse[others], `[[`, "input_gene"))]
+    genes <- d[, .(n = uniqueN(input_gene)), by = type]
+    in_set <- function(co) {
+        s <- merge(human_sets[[co]][term %in% shared[[co]], .(term, input_gene = gene)],
+                   d, by = "input_gene", allow.cartesian = TRUE)
+        s[, found := FALSE][mouse_sets[[co]], found := TRUE,
+                            on = .(term, ortholog_gene = gene)]
+        s[, .(metric = paste("In the mouse", co, "gene set"), value = 100 * mean(found),
+              n = .N, unit = "converted genes x gene sets"), by = type]
+    }
+    cbind(backend = b, rbind(
+        genes[, .(type, metric = "Share of mapped genes", value = 100 * n / sum(n), n,
+                  unit = "human genes")],
+        d[(testable), .(metric = "Confirmed by another backend",
+                        value = 100 * mean(confirmed), n = .N,
+                        unit = "gene pairs"), by = type],
+        in_set("Reactome"), in_set("GO:BP"), use.names = TRUE))
+}))
+print(dcast(res_type, metric + backend ~ factor(type, type_levels), value.var = "value"))
+rm(human_sets, mouse_sets); invisible(gc())
+```
+
+## GO recovery: 14 species pairs with human
+
+```{r run_go, eval=FALSE}
+orgdb <- c(human = "org.Hs.eg.db", chimp = "org.Pt.eg.db",
+           macaque = "org.Mmu.eg.db", mouse = "org.Mm.eg.db",
+           rat = "org.Rn.eg.db", zebrafish = "org.Dr.eg.db",
+           fly = "org.Dm.eg.db", worm = "org.Ce.eg.db")
+## Terms with 10-500 genes, and all genes with a GO term, as in 07. One species
+## at a time, because the annotations need much more memory than the sets.
+go <- lapply(orgdb, function(p) {
+    db <- getExportedValue(p, p)
+    x <- as.data.table(AnnotationDbi::select(
+        db, keys = AnnotationDbi::keys(db, "ENTREZID"), keytype = "ENTREZID",
+        columns = c("SYMBOL", "GOALL", "ONTOLOGYALL")))
+    x <- unique(x[!is.na(GOALL) & !is.na(SYMBOL),
+                  .(ontology = ONTOLOGYALL, term = GOALL, gene = SYMBOL)])
+    out <- list(universe = unique(x$gene),
+                sets = x[, n := .N, by = .(ontology, term)][n >= 10 & n <= 500, !"n"])
+    rm(x); gc(verbose = FALSE)
+    out
+})
+others <- setdiff(names(orgdb), "human")
+pairs <- rbind(data.table(from = "human", to = others),
+               data.table(from = others, to = "human"))
+go_hits <- rbindlist(lapply(seq_len(nrow(pairs)), function(i) {
+    from <- pairs$from[i]; to <- pairs$to[i]
+    message(from, " -> ", to)
+    maps <- sapply(backends, map_pairs, genes = go[[from]]$universe, from = from,
+                   to = to, simplify = FALSE)
+    all_combos(function(b, k) rbindlist(lapply(c("BP", "MF", "CC"), function(o) {
+        src <- go[[from]]$sets[ontology == o, .(term, gene)]
+        tgt <- unique(go[[to]]$sets[ontology == o, .(term, gene = toupper(gene))])
+        terms <- intersect(src$term, tgt$term)
+        conv <- convert_sets(src[term %in% terms], maps[[b]], k)
+        conv <- unique(conv[, .(term, gene = toupper(gene))])
+        list(from = from, to = to, hits = sum(is_top1(conv, tgt, terms)),
+             n_terms = length(terms))
+    })))
+}))
+res_go <- go_hits[, .(pct = 100 * sum(hits) / sum(n_terms)),
+                  by = .(backend, kept, from, to)][
+    , .(metric = "GO recovery (top-1)", value = mean(pct), n = .N,
+        unit = "species pairs"), by = .(backend, kept)]
+rm(go); invisible(gc())
+```
+
+## Round trip: genes retained and enrichment agreement
+
+The KEGG results without conversion, with 1:1 homologs and with all homologs come
+from 05. Only the other two filters are queried here.
+
+```{r run_roundtrip, eval=FALSE}
+## The 500 genes per disease dataset of 05
+lists <- fread("data/bench_conflict_gene_lists.csv.gz", na.strings = "")[
+    species == "human"]
+lists <- split(lists$gene, lists$list)
+forward <- sapply(backends, map_pairs, genes = unique(unlist(lists)),
+                  from = "human", to = "mouse", simplify = FALSE)
+back <- sapply(backends, function(b) map_pairs(
+    unique(forward[[b]]$ortholog_gene), "mouse", "human", b), simplify = FALSE)
+round_trip <- function(genes, b, k) {
+    mouse <- keep_pairs(forward[[b]][input_gene %in% genes], k)$ortholog_gene
+    unique(keep_pairs(back[[b]][input_gene %in% mouse], k)$ortholog_gene)
+}
+returned <- sapply(backends, function(b) sapply(kept_levels, function(k)
+    lapply(lists, round_trip, b = b, k = k), simplify = FALSE), simplify = FALSE)
+res_retained <- all_combos(function(b, k) list(
+    metric = "Genes retained (round trip)",
+    value = 100 * mean(mapply(function(out, g) length(intersect(out, g)) / length(g),
+                              returned[[b]][[k]], lists)),
+    n = length(lists), unit = "datasets"))
+
+enrich_kegg <- function(gene_sets, batch_size = 7) rbindlist(lapply(
+    split(names(gene_sets), ceiling(seq_along(gene_sets) / batch_size)), function(i) {
+        res <- with_retry(function() gprofiler2::gost(
+            query = gene_sets[i], organism = "hsapiens", sources = "KEGG",
+            significant = FALSE, correction_method = "fdr"))
+        Sys.sleep(1)
+        as.data.table(res$result)[, .(dataset = query, term_id, p_value)]
+    }))
+saved <- fread("data/bench_gsea_roundtrip.csv.gz")[method %in% c(backends, "none")]
+stopifnot(saved$gprofiler_version == gp_version)
+p <- rbind(
+    saved[, .(dataset, term_id, p_value, backend = method,
+              kept = names(strategies)[match(strategy, strategies)])],
+    rbindlist(lapply(backends, function(b) rbindlist(lapply(
+        c("1:1 + many:1", "1:1 + 1:many"), function(k) cbind(
+            data.table(backend = b, kept = k), enrich_kegg(returned[[b]][[k]])))))),
+    use.names = TRUE)
+## Terms without any gene from the query are not returned: -log10 p = 0
+wide <- dcast(p, dataset + term_id ~ paste(backend, kept), fill = 0,
+              value.var = "p_value", fun.aggregate = function(x) -log10(x[1]))
+res_agreement <- all_combos(function(b, k) {
+    rho <- wide[, cor(get(paste(b, k)), `none NA`, method = "spearman"), by = dataset]$V1
+    list(metric = "Enrichment agreement (vs unconverted)", value = 100 * mean(rho),
+         n = length(rho), unit = "datasets")
+})
+```
+
+## Six mammals: cross-validation and coverage
+
+```{r run_mammals, eval=FALSE}
+## As in 08: cross-validation uses the HomoloGene gene list, coverage the union of
+## the gene lists of all backends. Pairs are compared with all pairs of the others.
+mammals <- c("Pan troglodytes", "Macaca mulatta", "Bos taurus",
+             "Canis lupus familiaris", "Mus musculus", "Rattus norvegicus")
+all_symbols <- function(sp, b) {
+    d <- as.data.table(with_retry(function()
+        all_genes(sp, method = b, force = TRUE, verbose = FALSE)))
+    if (b == "gprofiler") d <- d[Gene.Symbol != target]  # unnamed genes
+    setdiff(as.character(d$Gene.Symbol), c(NA, ""))
+}
+res_mammals <- rbindlist(lapply(mammals, function(sp) {
+    message(sp)
+    symbols <- sapply(backends, all_symbols, sp = sp, simplify = FALSE)
+    genes <- unique(unlist(symbols))
+    maps <- sapply(backends, map_pairs, genes = genes, from = sp, to = "human",
+                   simplify = FALSE)
+    all_combos(function(b, k) {
+        x <- keep_pairs(maps[[b]][input_gene %in% symbols$homologene], k)
+        other <- rbindlist(maps[setdiff(backends, b)])
+        x <- x[input_gene %in% other$input_gene]
+        list(metric = c("Cross-validation (pairs confirmed)",
+                        "Coverage (genes mapped)"),
+             value = 100 * c(
+                 nrow(fintersect(x, other)) / nrow(x),
+                 uniqueN(keep_pairs(maps[[b]], k)$input_gene) / length(genes)))
+    })
+}))[, .(value = mean(value), n = .N, unit = "mammals"), by = .(backend, kept, metric)]
+```
+
+```{r summary, eval=FALSE}
+conversions <- rbind(res_match, res_go, res_pathway, res_retained, res_agreement,
+                     res_mammals, use.names = TRUE)
+out <- rbind(
+    conversions[, .(part = "conversion", metric, backend, relationships = kept, value, n, unit)],
+    res_type[, .(part = "type alone", metric, backend, relationships = type, value, n, unit)])
+out[, value := round(value, 2)]
+out[, gprofiler_version := gp_version]
+
+## The results must reproduce Fig. 1f
+fig1f <- fread("data/backend_summary.csv")
+fig1f[, relationships := fifelse(
+    grepl("^(Cross-validation|Coverage)", metric), "all", "1:1 only")]
+check <- merge(fig1f, out[part == "conversion"],
+               by = c("metric", "backend", "relationships"))
+print(check[, .(metric, backend, relationships, fig1f = value.x, here = value.y)])
+stopifnot(nrow(check) == 24, check[, all(abs(value.x - value.y) < 0.011)],
+          out[part == "conversion", .N] == 8 * 3 * 4)
+fwrite(out, "data/bench_relationships.csv")
+```
+
+```{r plot, eval=FALSE}
+library(data.table)
+library(ggplot2)
+library(patchwork)
+source("radar_plot.R")  # method_cols
+
+res <- fread("data/bench_relationships.csv")
+backend_levels <- c("gprofiler", "homologene", "babelgene")
+res[, backend := factor(backend, backend_levels)]
+## One hue per backend; the same four lightness steps for every backend, darkest
+## for the strictest filter
+lightness <- c(30, 47, 64, 80)
+shades <- function(col) {
+    hcl <- colorspace::coords(as(colorspace::hex2RGB(col), "polarLUV"))
+    chroma <- pmin(hcl[, "C"], colorspace::max_chroma(hcl[, "H"], lightness))
+    colorspace::hex(colorspace::polarLUV(lightness, chroma, hcl[, "H"]), fixup = TRUE)
+}
+fills <- unlist(lapply(backend_levels, function(b)
+    setNames(shades(method_cols[[b]]), paste(b, 1:4))))
+
+draw <- function(d, levels, title, legend_title, ncol) {
+    d <- copy(d)[, relationships := factor(relationships, levels)]
+    d[, fill := paste(backend, as.integer(relationships))]
+    d[, metric := factor(metric, unique(metric))]
+    key <- data.table(relationships = factor(levels, levels), backend = backend_levels[1],
+                      value = 0)
+    ggplot(d, aes(backend, value, group = relationships)) +
+        geom_col(aes(fill = fill), position = position_dodge(width = 0.86),
+                 width = 0.82, colour = "white", linewidth = 0.25) +
+        ## Grey legend for the shades
+        geom_col(data = key, aes(alpha = relationships), fill = "grey35", width = 0) +
+        scale_fill_manual(values = fills, guide = "none") +
+        scale_alpha_manual(values = c(1, 0.75, 0.45, 0.2), name = legend_title,
+                           guide = guide_legend(override.aes = list(
+                               fill = colorspace::hex(colorspace::polarLUV(
+                                   lightness, 0, 0)), colour = "grey50", alpha = 1))) +
+        scale_y_continuous(limits = c(0, 100), breaks = seq(0, 100, 25),
+                           expand = expansion(mult = c(0, 0.02))) +
+        facet_wrap(~metric, ncol = ncol,
+                   labeller = as_labeller(function(x) sub(" \\(", "\n(", x))) +
+        labs(x = NULL, y = "%", title = title) +
+        theme_minimal(base_size = 11) +
+        theme(panel.grid.major.x = element_blank(), panel.grid.minor = element_blank(),
+              axis.text.x = element_text(colour = "grey20", size = 8.5),
+              strip.text = element_text(size = 9.5, face = "bold"),
+              legend.position = "top", legend.justification = "left",
+              plot.title = element_text(size = 12))
+}
+p_a <- draw(res[part == "conversion"], kept_levels <- c("1:1 only", "1:1 + many:1",
+                                                        "1:1 + 1:many", "all"),
+            "Benchmarks of Fig. 1f, by homologs kept", "Homologs kept", 4)
+p_b <- draw(res[part == "type alone"], c("1:1", "many:1", "1:many", "many:many"),
+            "Each type alone (human to mouse)", "Relationship", 4)
+ggsave("../figures/fig_relationships.pdf",
+       p_a / p_b + plot_layout(heights = c(2, 1)) + plot_annotation(tag_levels = "a") &
+           theme(plot.tag = element_text(size = 14, face = "bold")),
+       width = 11, height = 10.5, device = cairo_pdf)
+```

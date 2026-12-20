@@ -1,0 +1,145 @@
+part,metric,backend,relationships,value,n,unit,gprofiler_version
+conversion,Gene set match (Reactome F1),gprofiler,1:1 only,85.27,1291,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (Reactome F1),gprofiler,1:1 + many:1,85.51,1291,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (Reactome F1),gprofiler,1:1 + 1:many,85.96,1291,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (Reactome F1),gprofiler,all,86.79,1291,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (Reactome F1),homologene,1:1 only,83.6,1291,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (Reactome F1),homologene,1:1 + many:1,83.64,1291,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (Reactome F1),homologene,1:1 + 1:many,83.76,1291,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (Reactome F1),homologene,all,83.84,1291,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (Reactome F1),babelgene,1:1 only,79.14,1291,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (Reactome F1),babelgene,1:1 + many:1,79.92,1291,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (Reactome F1),babelgene,1:1 + 1:many,79.67,1291,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (Reactome F1),babelgene,all,85.28,1291,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (GO:BP F1),gprofiler,1:1 only,84.63,7138,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (GO:BP F1),gprofiler,1:1 + many:1,84.75,7138,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (GO:BP F1),gprofiler,1:1 + 1:many,84.93,7138,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (GO:BP F1),gprofiler,all,85.14,7138,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (GO:BP F1),homologene,1:1 only,82.88,7138,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (GO:BP F1),homologene,1:1 + many:1,82.92,7138,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (GO:BP F1),homologene,1:1 + 1:many,82.69,7138,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (GO:BP F1),homologene,all,82.72,7138,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (GO:BP F1),babelgene,1:1 only,79.51,7138,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (GO:BP F1),babelgene,1:1 + many:1,79.81,7138,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (GO:BP F1),babelgene,1:1 + 1:many,79.85,7138,gene sets,e114_eg62_p19_9dc92ac8
+conversion,Gene set match (GO:BP F1),babelgene,all,81.42,7138,gene sets,e114_eg62_p19_9dc92ac8
+conversion,GO recovery (top-1),gprofiler,1:1 only,72.19,14,species pairs,e114_eg62_p19_9dc92ac8
+conversion,GO recovery (top-1),gprofiler,1:1 + many:1,73.81,14,species pairs,e114_eg62_p19_9dc92ac8
+conversion,GO recovery (top-1),gprofiler,1:1 + 1:many,73.09,14,species pairs,e114_eg62_p19_9dc92ac8
+conversion,GO recovery (top-1),gprofiler,all,75.17,14,species pairs,e114_eg62_p19_9dc92ac8
+conversion,GO recovery (top-1),homologene,1:1 only,70.28,14,species pairs,e114_eg62_p19_9dc92ac8
+conversion,GO recovery (top-1),homologene,1:1 + many:1,70.49,14,species pairs,e114_eg62_p19_9dc92ac8
+conversion,GO recovery (top-1),homologene,1:1 + 1:many,70.55,14,species pairs,e114_eg62_p19_9dc92ac8
+conversion,GO recovery (top-1),homologene,all,70.75,14,species pairs,e114_eg62_p19_9dc92ac8
+conversion,GO recovery (top-1),babelgene,1:1 only,70.49,14,species pairs,e114_eg62_p19_9dc92ac8
+conversion,GO recovery (top-1),babelgene,1:1 + many:1,73.36,14,species pairs,e114_eg62_p19_9dc92ac8
+conversion,GO recovery (top-1),babelgene,1:1 + 1:many,72.74,14,species pairs,e114_eg62_p19_9dc92ac8
+conversion,GO recovery (top-1),babelgene,all,76.35,14,species pairs,e114_eg62_p19_9dc92ac8
+conversion,Pathway recovery (Reactome top-1),gprofiler,1:1 only,93.84,2582,"pathways, both directions",e114_eg62_p19_9dc92ac8
+conversion,Pathway recovery (Reactome top-1),gprofiler,1:1 + many:1,93.96,2582,"pathways, both directions",e114_eg62_p19_9dc92ac8
+conversion,Pathway recovery (Reactome top-1),gprofiler,1:1 + 1:many,94.73,2582,"pathways, both directions",e114_eg62_p19_9dc92ac8
+conversion,Pathway recovery (Reactome top-1),gprofiler,all,94.97,2582,"pathways, both directions",e114_eg62_p19_9dc92ac8
+conversion,Pathway recovery (Reactome top-1),homologene,1:1 only,92.8,2582,"pathways, both directions",e114_eg62_p19_9dc92ac8
+conversion,Pathway recovery (Reactome top-1),homologene,1:1 + many:1,92.76,2582,"pathways, both directions",e114_eg62_p19_9dc92ac8
+conversion,Pathway recovery (Reactome top-1),homologene,1:1 + 1:many,92.76,2582,"pathways, both directions",e114_eg62_p19_9dc92ac8
+conversion,Pathway recovery (Reactome top-1),homologene,all,92.76,2582,"pathways, both directions",e114_eg62_p19_9dc92ac8
+conversion,Pathway recovery (Reactome top-1),babelgene,1:1 only,91.98,2582,"pathways, both directions",e114_eg62_p19_9dc92ac8
+conversion,Pathway recovery (Reactome top-1),babelgene,1:1 + many:1,92.22,2582,"pathways, both directions",e114_eg62_p19_9dc92ac8
+conversion,Pathway recovery (Reactome top-1),babelgene,1:1 + 1:many,93.92,2582,"pathways, both directions",e114_eg62_p19_9dc92ac8
+conversion,Pathway recovery (Reactome top-1),babelgene,all,94.81,2582,"pathways, both directions",e114_eg62_p19_9dc92ac8
+conversion,Genes retained (round trip),gprofiler,1:1 only,86.04,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Genes retained (round trip),gprofiler,1:1 + many:1,86.06,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Genes retained (round trip),gprofiler,1:1 + 1:many,87.39,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Genes retained (round trip),gprofiler,all,91,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Genes retained (round trip),homologene,1:1 only,82.99,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Genes retained (round trip),homologene,1:1 + many:1,82.99,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Genes retained (round trip),homologene,1:1 + 1:many,83.3,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Genes retained (round trip),homologene,all,84.65,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Genes retained (round trip),babelgene,1:1 only,77.52,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Genes retained (round trip),babelgene,1:1 + many:1,77.52,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Genes retained (round trip),babelgene,1:1 + 1:many,80.74,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Genes retained (round trip),babelgene,all,94.57,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Enrichment agreement (vs unconverted),gprofiler,1:1 only,89.72,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Enrichment agreement (vs unconverted),gprofiler,1:1 + many:1,89.74,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Enrichment agreement (vs unconverted),gprofiler,1:1 + 1:many,90.89,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Enrichment agreement (vs unconverted),gprofiler,all,93.51,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Enrichment agreement (vs unconverted),homologene,1:1 only,93.01,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Enrichment agreement (vs unconverted),homologene,1:1 + many:1,93.01,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Enrichment agreement (vs unconverted),homologene,1:1 + 1:many,93.18,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Enrichment agreement (vs unconverted),homologene,all,94.29,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Enrichment agreement (vs unconverted),babelgene,1:1 only,80,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Enrichment agreement (vs unconverted),babelgene,1:1 + many:1,80,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Enrichment agreement (vs unconverted),babelgene,1:1 + 1:many,80.61,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Enrichment agreement (vs unconverted),babelgene,all,84.58,42,datasets,e114_eg62_p19_9dc92ac8
+conversion,Cross-validation (pairs confirmed),gprofiler,1:1 only,99.32,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Coverage (genes mapped),gprofiler,1:1 only,59.25,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Cross-validation (pairs confirmed),gprofiler,1:1 + many:1,98.67,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Coverage (genes mapped),gprofiler,1:1 + many:1,66.64,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Cross-validation (pairs confirmed),gprofiler,1:1 + 1:many,98.76,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Coverage (genes mapped),gprofiler,1:1 + 1:many,60.37,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Cross-validation (pairs confirmed),gprofiler,all,96.92,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Coverage (genes mapped),gprofiler,all,68.84,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Cross-validation (pairs confirmed),homologene,1:1 only,99.15,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Coverage (genes mapped),homologene,1:1 only,58.41,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Cross-validation (pairs confirmed),homologene,1:1 + many:1,99.08,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Coverage (genes mapped),homologene,1:1 + many:1,60.39,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Cross-validation (pairs confirmed),homologene,1:1 + 1:many,99.05,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Coverage (genes mapped),homologene,1:1 + 1:many,58.68,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Cross-validation (pairs confirmed),homologene,all,98.94,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Coverage (genes mapped),homologene,all,60.79,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Cross-validation (pairs confirmed),babelgene,1:1 only,99.77,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Coverage (genes mapped),babelgene,1:1 only,59.56,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Cross-validation (pairs confirmed),babelgene,1:1 + many:1,99.74,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Coverage (genes mapped),babelgene,1:1 + many:1,63.18,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Cross-validation (pairs confirmed),babelgene,1:1 + 1:many,98.24,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Coverage (genes mapped),babelgene,1:1 + 1:many,61.43,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Cross-validation (pairs confirmed),babelgene,all,94.65,6,mammals,e114_eg62_p19_9dc92ac8
+conversion,Coverage (genes mapped),babelgene,all,66.86,6,mammals,e114_eg62_p19_9dc92ac8
+type alone,Share of mapped genes,gprofiler,1:many,2.38,383,human genes,e114_eg62_p19_9dc92ac8
+type alone,Share of mapped genes,gprofiler,1:1,92.45,14872,human genes,e114_eg62_p19_9dc92ac8
+type alone,Share of mapped genes,gprofiler,many:1,2.68,431,human genes,e114_eg62_p19_9dc92ac8
+type alone,Share of mapped genes,gprofiler,many:many,2.49,400,human genes,e114_eg62_p19_9dc92ac8
+type alone,Confirmed by another backend,gprofiler,1:many,84.47,1507,gene pairs,e114_eg62_p19_9dc92ac8
+type alone,Confirmed by another backend,gprofiler,1:1,99.15,14792,gene pairs,e114_eg62_p19_9dc92ac8
+type alone,Confirmed by another backend,gprofiler,many:1,89.53,401,gene pairs,e114_eg62_p19_9dc92ac8
+type alone,Confirmed by another backend,gprofiler,many:many,61.57,3989,gene pairs,e114_eg62_p19_9dc92ac8
+type alone,In the mouse Reactome gene set,gprofiler,1:1,81.97,67820,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse Reactome gene set,gprofiler,1:many,40.74,6028,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse Reactome gene set,gprofiler,many:many,59.37,11615,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse Reactome gene set,gprofiler,many:1,79.4,1306,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse GO:BP gene set,gprofiler,1:1,90.98,536969,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse GO:BP gene set,gprofiler,1:many,58.65,27632,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse GO:BP gene set,gprofiler,many:many,54.75,65601,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse GO:BP gene set,gprofiler,many:1,70.92,6808,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,Share of mapped genes,homologene,1:1,98.02,14010,human genes,e114_eg62_p19_9dc92ac8
+type alone,Share of mapped genes,homologene,1:many,1.3,186,human genes,e114_eg62_p19_9dc92ac8
+type alone,Share of mapped genes,homologene,many:many,0.1,15,human genes,e114_eg62_p19_9dc92ac8
+type alone,Share of mapped genes,homologene,many:1,0.57,82,human genes,e114_eg62_p19_9dc92ac8
+type alone,Confirmed by another backend,homologene,1:1,97.45,14005,gene pairs,e114_eg62_p19_9dc92ac8
+type alone,Confirmed by another backend,homologene,1:many,59.62,530,gene pairs,e114_eg62_p19_9dc92ac8
+type alone,Confirmed by another backend,homologene,many:many,67.86,56,gene pairs,e114_eg62_p19_9dc92ac8
+type alone,Confirmed by another backend,homologene,many:1,85.37,82,gene pairs,e114_eg62_p19_9dc92ac8
+type alone,In the mouse Reactome gene set,homologene,1:1,81.16,66629,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse Reactome gene set,homologene,1:many,34.61,2502,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse Reactome gene set,homologene,many:1,76.7,206,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse Reactome gene set,homologene,many:many,60.42,144,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse GO:BP gene set,homologene,1:1,91.6,507425,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse GO:BP gene set,homologene,1:many,31.59,18138,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse GO:BP gene set,homologene,many:1,79.87,1406,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse GO:BP gene set,homologene,many:many,36.36,814,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,Share of mapped genes,babelgene,1:1,81.56,13672,human genes,e114_eg62_p19_9dc92ac8
+type alone,Share of mapped genes,babelgene,many:many,12.36,2072,human genes,e114_eg62_p19_9dc92ac8
+type alone,Share of mapped genes,babelgene,1:many,2.82,473,human genes,e114_eg62_p19_9dc92ac8
+type alone,Share of mapped genes,babelgene,many:1,3.26,547,human genes,e114_eg62_p19_9dc92ac8
+type alone,Confirmed by another backend,babelgene,1:1,99.27,13590,gene pairs,e114_eg62_p19_9dc92ac8
+type alone,Confirmed by another backend,babelgene,many:many,52.47,7965,gene pairs,e114_eg62_p19_9dc92ac8
+type alone,Confirmed by another backend,babelgene,1:many,74.8,1484,gene pairs,e114_eg62_p19_9dc92ac8
+type alone,Confirmed by another backend,babelgene,many:1,95.38,411,gene pairs,e114_eg62_p19_9dc92ac8
+type alone,In the mouse Reactome gene set,babelgene,1:1,82.02,58577,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse Reactome gene set,babelgene,many:many,63.6,71922,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse Reactome gene set,babelgene,1:many,29.72,7039,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse Reactome gene set,babelgene,many:1,78.84,1555,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse GO:BP gene set,babelgene,1:1,90.51,482895,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse GO:BP gene set,babelgene,many:many,54.82,223969,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse GO:BP gene set,babelgene,1:many,54.61,36843,converted genes x gene sets,e114_eg62_p19_9dc92ac8
+type alone,In the mouse GO:BP gene set,babelgene,many:1,78.11,10067,converted genes x gene sets,e114_eg62_p19_9dc92ac8

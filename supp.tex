@@ -87,7 +87,7 @@
 
 \section{Supplementary Methods}
 
-All analyses were run on 19 December 2026 with g:Profiler version \texttt{e114\_eg62\_p19\_9dc92ac8} (Ensembl 114), \texttt{babelgene} 22.9, \texttt{homologene} 1.4.68.19.3.27, MSigDB 2026.1 and Bioconductor \texttt{org.*.eg.db} 3.22.0.
+All analyses used g:Profiler version \texttt{e114\_eg62\_p19\_9dc92ac8} (Ensembl 114), \texttt{babelgene} 22.9, \texttt{homologene} 1.4.68.19.3.27, MSigDB 2026.1 and Bioconductor \texttt{org.*.eg.db} 3.22.0.
 All backends received identical input genes, except in the coverage benchmark, where each backend converted its own gene list.
 Unmapped genes, gene sets and datasets were counted as failures and never dropped.
 Code and results for every benchmark are in the \texttt{benchmark} folder of \url{https://github.com/bschilder/orthogene_paper}.
@@ -242,6 +242,13 @@ least one other backend also returned, and the number of mappings.
 Coverage depends on the input gene list, so we used both the HomoloGene gene list and the union of the gene lists of all three backends.
 The backends are not independent sources: \texttt{babelgene} aggregates 14 databases that include Ensembl and HomoloGene.
 
+\subsection{One-to-many, many-to-one and many-to-many homologs}
+
+Relationships are named from the input gene: in a 1:many relationship, one input gene has several homologs.
+We repeated the 8 benchmarks of Fig.~\ref{fig:method_summary} with each of the four filters of \texttt{convert\_orthologs()}: 1:1 homologs only (\texttt{drop\_both\_species}, the default), 1:1 and many:1 (\texttt{drop\_input\_species}), 1:1 and 1:many (\texttt{drop\_output\_species}), and all homologs (\texttt{keep\_both\_species}). Inputs and scores were those described above.
+Types other than 1:1 are rare, so we also scored each type alone, using all human-to-mouse pairs of the genes in MSigDB. A group of linked genes with several genes on both sides was classed as many:many.
+For each type, we computed the share of mapped human genes, the share of pairs that another backend also returned (among genes that another backend maps), and the share of converted genes that are in the mouse gene set of the same name.
+
 \subsection{Comparison with biomaRt}
 
 We compared \texttt{orthogene} with \texttt{biomaRt} 2.66.1
@@ -371,8 +378,17 @@ Based on these findings, we suggest the following guidelines:
         rapid turnaround is needed.
     \item \textbf{Combining evidence}: Use \texttt{method="all"} to keep more genes and to see which backends support each mapping.
     \item \textbf{Distant species or key genes}: Inspect conflicts with \texttt{report\_conflicts()}, and use \texttt{query\_oma()} to cross-check them against the OMA database.
-    \item \textbf{Non-1:1 strategy}: This choice matters most for backends that return many one-to-many homologs, especially \texttt{babelgene}.
+    \item \textbf{Non-1:1 strategy}: 1:1 homologs (the default) are the most consistent. Keeping other homologs raises coverage but lowers consistency, mostly with \texttt{babelgene} (Fig.~\ref{fig:relationships}).
 \end{itemize}
+
+\subsection{1:1 homologs are the most consistent, but keeping others raises coverage}
+
+Most mapped genes had 1:1 homologs: 92\% with \texttt{gprofiler}, 98\% with \texttt{homologene} and 82\% with \texttt{babelgene}, which returned the most many:many relationships (12\% of genes; Fig.~\ref{fig:relationships}b).
+1:1 pairs were the most consistent with other sources: 97--99\% were also returned by another backend, and 91--92\% of the converted genes were in the mouse GO:BP gene set of the same name. Many:1 pairs came next (85--95\% and 71--80\%), followed by 1:many and many:many pairs (52--84\% and 32--59\%).
+
+Keeping homologs that are not 1:1 changed the 8 benchmarks by at most 2.4 percentage points with \texttt{homologene}, which returns few of them (Fig.~\ref{fig:relationships}a).
+With \texttt{gprofiler} and \texttt{babelgene}, keeping all homologs raised coverage by 7--10 points and every other score except cross-validation, for example GO recovery from 70.5\% to 76.4\% and genes retained after the round trip from 77.5\% to 94.6\% with \texttt{babelgene}. It lowered the share of pairs confirmed by another backend, from 99.8\% to 94.7\% with \texttt{babelgene}, and added genes that were not in the input (Fig.~\ref{fig:gsea_roundtrip}). Keeping only many:1 or only 1:many homologs in addition to 1:1 mostly gave intermediate results.
+1:1 homologs are therefore the most reliable default, and keeping other homologs trades consistency for coverage. As for the other benchmarks, many annotations are inferred by homology, so these results show consistency rather than accuracy.
 
 \subsection{orthogene adds homology evidence beyond Ensembl}
 
@@ -637,7 +653,7 @@ Silhouettes are from PhyloPic (\url{https://www.phylopic.org}), recolored, and a
     \centering
     \includegraphics[width=1.0\linewidth]{figures/downloads.pdf}
     \caption{\footnotesize \textbf{\texttt{orthogene} has shown considerable uptake by the R community.} 
-    The number of unique IP addresses that downloaded \texttt{orthogene} each month since its release (\textit{top}) and the total number of downloads each month (\textit{bottom}), up to 20 December 2026. Downloads of most Bioconductor packages rose several-fold in August--October 2026, so this peak is not specific to \texttt{orthogene}. Source: \url{https://bioconductor.org/packages/stats/bioc/orthogene/}.
+    The number of unique IP addresses that downloaded \texttt{orthogene} each month since its release (\textit{top}) and the total number of downloads each month (\textit{bottom}). December 2026 is incomplete. Downloads of most Bioconductor packages rose several-fold in August--October 2026, so this peak is not specific to \texttt{orthogene}. Source: \url{https://bioconductor.org/packages/stats/bioc/orthogene/}.
     }
     \label{fig:downloads}
 \end{figure}
@@ -835,7 +851,7 @@ Silhouettes are from PhyloPic (\url{https://www.phylopic.org}), recolored, and a
     \caption{\footnotesize \textbf{Summary of backend performance across benchmarks.}
     \textbf{a}, The radar chart shown in Fig.~1f of the main text.
     \textbf{b}, The same values as a heatmap.
-    All values use \texttt{drop\_both\_species} and identical inputs for all backends.
+    All backends had identical inputs. The first six measures use 1:1 homologs only (\texttt{drop\_both\_species}), and cross-validation and coverage use all homologs (Supplementary Fig.~\ref{fig:relationships}).
     \textit{Gene set match}: mean F1 score ($\times$100) against MSigDB mouse gene sets.
     \textit{GO recovery}: top-1 recovery over the 14 species pairs involving human.
     \textit{Pathway recovery}: top-1 recovery of Reactome pathways, both directions.
@@ -875,6 +891,19 @@ Silhouettes are from PhyloPic (\url{https://www.phylopic.org}), recolored, and a
     \textbf{e}, Run time for converting 21,207 mouse gene symbols to human. Points are 5 repeats, and labels show medians.
     }
     \label{fig:biomart_comparison}
+\end{figure}
+
+\newpage
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=1.0\linewidth]{figures/fig_relationships.pdf}
+    \caption{\footnotesize \textbf{Effect of keeping homologs that are not 1:1.}
+    \textbf{a}, The 8 benchmarks of Fig.~\ref{fig:method_summary} with each filter of \texttt{convert\_orthologs()}: 1:1 only (\texttt{drop\_both\_species}, the default), 1:1 and many:1 (\texttt{drop\_input\_species}), 1:1 and 1:many (\texttt{drop\_output\_species}), and all homologs (\texttt{keep\_both\_species}). Inputs and scores are those of Fig.~\ref{fig:method_summary}.
+    \textbf{b}, Each type of relationship alone, for all human-to-mouse pairs of the genes in MSigDB: share of the mapped human genes; share of pairs that another backend also returned, among genes that another backend maps; and share of the converted genes that are in the mouse gene set of the same name.
+    Relationships are named from the input gene: 1:many means one human gene with several mouse homologs. Types other than 1:1 are rare, especially with \texttt{homologene} (15--186 genes per type).
+    }
+    \label{fig:relationships}
 \end{figure}
 \clearpage
 

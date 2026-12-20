@@ -38,6 +38,7 @@ results (see the [release notes](https://github.com/neurogenomics/orthogene/blob
 | `11_go_nonhuman_pairs.Rmd` | The subset of 07 between non-human species | - |
 | `12_within_species_nomenclature.Rmd` | How much is lost by identifier conversion alone, within human? | - |
 | `13_conflicting_assignments.Rmd` | For how many genes do the backends return different homologs, and how much does this change GO:BP enrichment? 42 human disease datasets converted to 5 species | `fig_conflict_effects.pdf` |
+| `14_homology_relationships.Rmd` | How do the 8 measures of Fig. 1f change when 1:many, many:1 or many:many homologs are kept, and how reliable is each type alone? | `fig_relationships.pdf` |
 
 ## Scripts
 
@@ -75,13 +76,14 @@ results (see the [release notes](https://github.com/neurogenomics/orthogene/blob
 | `bench_biomart_*.csv.gz` | 10 | Coverage, overlap, supporting databases, gene set match, run time and query log |
 | `bench_conflict_*` | 13 | Input gene lists, genes with conflicting homologs, agreement of enriched terms, and the effect of removing genes |
 | `backend_summary.csv` | 09 | The 8 measures in Fig. 1f |
+| `bench_relationships.csv` | 14 | The 8 measures with each non-1:1 filter, and scores for each type of relationship alone |
 | `silhouettes/` | - | Species silhouettes used in the figures of 07 |
 
 ## Running
 
 Computation chunks have `eval=FALSE`, because they query g:Profiler and Ensembl
 and can take several minutes. Open an Rmd and run its chunks in order, from
-this folder. Run 02, 04-08 before 09, and 09 before `regenerate_fig1.R`.
+this folder. Run 02, 04-08 before 09, 09 before `regenerate_fig1.R`, and 04-09 before 14.
 
 **Run one benchmark at a time.** Several of them need 3-6 GB of memory, so
 running them in parallel can exhaust the memory of a laptop.

@@ -11,8 +11,10 @@ One table with the main result of each benchmark per backend, computed from the
 saved data files. It is the only source of the radar chart (Fig. 1f,
 `regenerate_fig1.R`) and of the supplementary summary figure.
 
-All metrics are percentages (0-100, higher is better) with the default strategy
-`drop_both_species`, and all backends get the same inputs:
+All metrics are percentages (0-100, higher is better), and all backends get the
+same inputs. The first six use 1:1 homologs only (`drop_both_species`, the
+default); cross-validation and coverage use all homologs, as in 08. See 14 for all
+four filters:
 
 | metric | definition | source |
 |---|---|---|
