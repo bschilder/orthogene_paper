@@ -45,3 +45,10 @@ Rscript benchmark/regenerate_all_plots.R
 ```
 
 See the [benchmark README](benchmark/README.md) for how to run the benchmarks themselves, the packages they need, and the image credits.
+
+## Licence
+
+[GPL-3](LICENSE), like the `orthogene` package. Third-party files keep their own licences:
+
+- The LaTeX files in `assets/` and `naturemag-doi.bst`. See the header of each file.
+- Some species silhouettes from [PhyloPic](https://www.phylopic.org), in `benchmark/data/silhouettes/` and in the figures. See the [image credits](benchmark/README.md#image-credits).
