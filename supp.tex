@@ -94,6 +94,10 @@ All backends received identical input genes, except in the coverage and run time
 Unmapped genes, gene sets and datasets were counted as failures and never dropped.
 Code and results for every benchmark are in the \texttt{benchmark} folder of \url{https://github.com/bschilder/orthogene_paper}.
 
+\texttt{orthogene} is written in R \cite{r}. Besides base R objects, it accepts the table and matrix classes of \texttt{data.table} \cite{datatable}, \texttt{tibble} \cite{tibble}, \texttt{Matrix} \cite{matrix} and \texttt{DelayedArray} \cite{delayedarray}.
+It is tested with \texttt{rworkflows} \cite{schilder_rworkflows_2024} and distributed as Docker \cite{merkel_docker_2014} and Singularity \cite{kurtzer_singularity_2017} containers.
+Gene identifiers are standardized with g:Profiler, which uses databases such as NCBI \cite{oleary_exploring_2024} and Ensembl \cite{yates_ensembl_2022}.
+
 \subsection{Coverage and run time}
 
 For human and 20 other species, we retrieved all genes that each backend lists (\texttt{all\_genes()}) and converted them to human with the default strategy (\texttt{convert\_orthologs()}).
